@@ -1,0 +1,2104 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASTRO GOLD COMMAND CENTER V2 — مرکز فرماندهی طلای نجوم</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Vazirmatn Persian Font -->
+  <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet" type="text/css" />
+  <!-- React 18 & Babel Standalone -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Vazirmatn', 'Tahoma', 'sans-serif'] },
+          colors: {
+            navy: { 950: '#050814', 900: '#0A1024', 800: '#111B36', 700: '#1A274A' },
+            gold: { 400: '#FBBF24', 500: '#F59E0B', 600: '#D97706' },
+            cyanx: { 400: '#22D3EE', 500: '#06B6D4' }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #050814;
+      color: #E2E8F0;
+      font-family: 'Vazirmatn', Tahoma, sans-serif;
+      overflow-x: hidden;
+    }
+    .starfield {
+      background-image:
+        radial-gradient(1px 1px at 24px 36px, rgba(255,255,255,0.3), transparent),
+        radial-gradient(1px 1px at 140px 90px, rgba(34,211,238,0.28), transparent),
+        radial-gradient(1.5px 1.5px at 280px 170px, rgba(251,191,36,0.28), transparent),
+        radial-gradient(1px 1px at 420px 60px, rgba(255,255,255,0.2), transparent);
+      background-size: 520px 260px;
+    }
+    .glass {
+      background: rgba(17, 27, 54, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #050814; }
+    ::-webkit-scrollbar-thumb { background: #1A274A; border-radius: 99px; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; color: #000 !important; }
+      .glass { background: #fff !important; border: 1px solid #ccc !important; color: #000 !important; }
+    }
+  </style>
+</head>
+<body class="starfield">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    // =========================================================================
+    // 1. CONSTANTS, JALALI CONVERTER, PRAYER MATH & HELPERS
+    // =========================================================================
+    const V1_KEY = 'astro_gold_command_center_v1';
+    const V2_KEY = 'astro_gold_command_center_v2';
+    const V1_PRE_MIGRATION_BACKUP = 'astro_gold_v1_pre_migration_backup';
+    const ROLLING_BACKUPS_KEY = 'astro_gold_v2_backups';
+    const OPENAI_KEY_STORAGE = 'astro_gold_openai_key';
+    const OPENAI_ENDPOINT_STORAGE = 'astro_gold_openai_endpoint';
+    const OPENAI_MODEL_STORAGE = 'astro_gold_openai_model';
+    const DEFAULT_OPENAI_ENDPOINT = 'https://api.openai.com/v1/chat/completions';
+    const OPENAI_MODELS = [
+      { id: 'gpt-4o-mini', label: 'gpt-4o-mini (پیشنهادی — سریع و کم‌هزینه)' },
+      { id: 'gpt-4o', label: 'gpt-4o (دقت حداکثری برای جداول شلوغ)' }
+    ];
+
+    const DAYS_FA = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه'];
+    const JALALI_MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+    const LEVELS = ['شروع‌نشده', 'نیاز به تمرین', 'ضعیف', 'متوسط', 'خوب', 'قوی', 'تسلط کامل'];
+
+    const EVENT_TYPES = {
+      class_in_person: { label: 'کلاس حضوری', cls: 'bg-blue-500/20 border-blue-400/50 text-blue-200', dot: 'bg-blue-400' },
+      class_online: { label: 'کلاس آنلاین', cls: 'bg-indigo-500/20 border-indigo-400/50 text-indigo-200', dot: 'bg-indigo-400' },
+      deep_study: { label: 'مطالعه عمیق (۹۰-۱۲۰د)', cls: 'bg-gold-500/20 border-gold-400/60 text-gold-200', dot: 'bg-gold-400' },
+      problem_solving: { label: 'حل تمرین', cls: 'bg-cyanx-500/20 border-cyanx-400/50 text-cyanx-200', dot: 'bg-cyanx-400' },
+      note_taking: { label: 'جزوه‌نویسی', cls: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200', dot: 'bg-emerald-400' },
+      assignment: { label: 'تکلیف / پروژه', cls: 'bg-rose-500/20 border-rose-400/50 text-rose-200', dot: 'bg-rose-400' },
+      prayer: { label: 'نماز', cls: 'bg-violet-500/20 border-violet-400/50 text-violet-200', dot: 'bg-violet-400' },
+      meal: { label: 'وعده غذایی', cls: 'bg-orange-500/15 border-orange-400/40 text-orange-200', dot: 'bg-orange-400' },
+      rest: { label: 'استراحت / ورزش', cls: 'bg-teal-500/15 border-teal-400/40 text-teal-200', dot: 'bg-teal-400' },
+      sleep: { label: 'خواب (۸-۱۰ ساعت)', cls: 'bg-slate-700/40 border-slate-500/50 text-slate-300', dot: 'bg-slate-400' }
+    };
+
+    const IRAN_CITIES = [
+      { name: 'تهران', lat: 35.6892, lng: 51.3890, tz: 3.5 },
+      { name: 'مشهد', lat: 36.2605, lng: 59.6168, tz: 3.5 },
+      { name: 'اصفهان', lat: 32.6546, lng: 51.6680, tz: 3.5 },
+      { name: 'شیراز', lat: 29.5918, lng: 52.5837, tz: 3.5 },
+      { name: 'تبریز', lat: 38.0962, lng: 46.2738, tz: 3.5 },
+      { name: 'قم', lat: 34.6416, lng: 50.8746, tz: 3.5 },
+      { name: 'کرج', lat: 35.8400, lng: 50.9391, tz: 3.5 },
+      { name: 'رشت', lat: 37.2808, lng: 49.5832, tz: 3.5 },
+      { name: 'اهواز', lat: 31.3183, lng: 48.6706, tz: 3.5 },
+      { name: 'یزد', lat: 31.8974, lng: 54.3569, tz: 3.5 }
+    ];
+
+    const PRAYER_METHODS = {
+      tehran: { name: 'انجمن ژئوفیزیک دانشگاه تهران', fajr: 17.7, maghrib: 4.5, isha: 14.0 },
+      jafari: { name: 'موسسه لیوا قم (جعفری)', fajr: 16.0, maghrib: 4.0, isha: 14.0 },
+      mwl: { name: 'اتحادیه جهانی اسلام (MWL)', fajr: 18.0, maghrib: 0.833, isha: 17.0 },
+      makkah: { name: 'ام‌القری', fajr: 18.5, maghrib: 0.833, isha: 15.0 }
+    };
+
+    function toJalali(gy, gm, gd) {
+      const g_d_m = [0, 31, 59, 90, 120, 151, 212, 243, 273, 304, 334];
+      const g_d_m_full = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+      let jy = gy <= 1600 ? 0 : 979;
+      gy -= gy <= 1600 ? 621 : 1600;
+      const gy2 = gm > 2 ? gy + 1 : gy;
+      let days = 365 * gy + Math.floor((gy2 + 3) / 4) - Math.floor((gy2 + 99) / 100) + Math.floor((gy2 + 399) / 400) - 80 + gd + g_d_m_full[gm - 1];
+      jy += 33 * Math.floor(days / 12053);
+      days %= 12053;
+      jy += 4 * Math.floor(days / 1461);
+      days %= 1461;
+      if (days > 365) { jy += Math.floor((days - 1) / 365); days = (days - 1) % 365; }
+      const jm = days < 186 ? 1 + Math.floor(days / 31) : 7 + Math.floor((days - 186) / 30);
+      const jd = 1 + (days < 186 ? days % 31 : (days - 186) % 30);
+      return { jy, jm, jd };
+    }
+
+    function formatJalaliFull(date = new Date()) {
+      const { jy, jm, jd } = toJalali(date.getFullYear(), date.getMonth() + 1, date.getDate());
+      const wd = DAYS_FA[(date.getDay() + 1) % 7];
+      return `${wd} ${jd} ${JALALI_MONTHS[jm - 1]} ${jy}`;
+    }
+
+    function formatJalaliShort(date = new Date()) {
+      const { jy, jm, jd } = toJalali(date.getFullYear(), date.getMonth() + 1, date.getDate());
+      return `${jy}/${String(jm).padStart(2, '0')}/${String(jd).padStart(2, '0')}`;
+    }
+
+    function getPersianDayIndex(date = new Date()) {
+      return (date.getDay() + 1) % 7;
+    }
+
+    function getWeekKey(date = new Date()) {
+      const d = new Date(date);
+      const diff = getPersianDayIndex(d);
+      d.setDate(d.getDate() - diff);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function getTodayISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function genId(prefix = 'id') {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    }
+
+    function timeToMins(t) {
+      if (!t || !t.includes(':')) return 0;
+      const [h, m] = t.split(':').map(Number);
+      return h * 60 + m;
+    }
+
+    function minsToTime(m) {
+      const clamped = Math.max(0, Math.min(24 * 60, m));
+      return `${String(Math.floor(clamped / 60)).padStart(2, '0')}:${String(clamped % 60).padStart(2, '0')}`;
+    }
+
+    function calculatePrayerTimes(date, lat, lng, tz, methodKey = 'tehran') {
+      const method = PRAYER_METHODS[methodKey] || PRAYER_METHODS.tehran;
+      const d2r = Math.PI / 180;
+      const r2d = 180 / Math.PI;
+      let y = date.getFullYear(), m = date.getMonth() + 1, day = date.getDate();
+      if (m <= 2) { y -= 1; m += 12; }
+      const A = Math.floor(y / 100);
+      const B = 2 - A + Math.floor(A / 4);
+      const JD = Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + day + B - 1524.5;
+      const D = JD - 2451545.0;
+      const g = (357.529 + 0.98560028 * D) % 360;
+      const q = (280.459 + 0.98564736 * D) % 360;
+      const L = (q + 1.915 * Math.sin(g * d2r) + 0.020 * Math.sin(2 * g * d2r)) % 360;
+      const e = 23.439 - 0.00000036 * D;
+      const RA = (r2d * Math.atan2(Math.cos(e * d2r) * Math.sin(L * d2r), Math.cos(L * d2r))) / 15;
+      const decl = r2d * Math.asin(Math.sin(e * d2r) * Math.sin(L * d2r));
+      let eqt = q / 15 - (((RA % 24) + 24) % 24);
+      if (eqt > 12) eqt -= 24;
+      if (eqt < -12) eqt += 24;
+      const dhuhr = 12 + tz - lng / 15 - eqt;
+      const hourAngle = (angle) => {
+        const cosH = (-Math.sin(angle * d2r) - Math.sin(lat * d2r) * Math.sin(decl * d2r)) / (Math.cos(lat * d2r) * Math.cos(decl * d2r));
+        if (cosH > 1 || cosH < -1) return 0;
+        return (r2d * Math.acos(cosH)) / 15;
+      };
+      const asrAngle = -r2d * Math.atan(1 / (1 + Math.tan(Math.abs(lat - decl) * d2r)));
+      const fmt = (h) => {
+        const norm = ((h % 24) + 24) % 24;
+        const hrs = Math.floor(norm);
+        const mins = Math.round((norm - hrs) * 60);
+        return `${String(mins === 60 ? (hrs + 1) % 24 : hrs).padStart(2, '0')}:${String(mins === 60 ? 0 : mins).padStart(2, '0')}`;
+      };
+      return {
+        fajr: fmt(dhuhr - hourAngle(method.fajr)),
+        dhuhr: fmt(dhuhr),
+        asr: fmt(dhuhr + hourAngle(asrAngle)),
+        maghrib: fmt(dhuhr + hourAngle(method.maghrib)),
+        isha: fmt(dhuhr + hourAngle(method.isha))
+      };
+    }
+
+    // =========================================================================
+    // 2. INITIAL V2 DATA (WITH THIS WEEK'S SCHEDULE: 5–10 DEY 1405)
+    // =========================================================================
+    const INITIAL_SUBJECTS_V2 = [
+      { id: 'th_relativity', pillar: 'تئوری', name: 'نسبیت خاص', initialLevel: 'متوسط', currentLevel: 'متوسط', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 3, mistakes: '', unresolved: '', upcoming: 'مطالعه مستقل کامل Resnick' },
+      { id: 'th_em', pillar: 'تئوری', name: 'الکترومغناطیس', initialLevel: 'نیاز به تمرین', currentLevel: 'نیاز به تمرین', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 2, mistakes: '', unresolved: '', upcoming: 'فصل‌های ۱ تا ۴ Griffiths' },
+      { id: 'th_dynamics', pillar: 'تئوری', name: 'دینامیک', initialLevel: 'نیاز به تمرین', currentLevel: 'نیاز به تمرین', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 2, mistakes: '', unresolved: '', upcoming: 'دینامیک مداری و جسم صلب' },
+      { id: 'th_mech', pillar: 'تئوری', name: 'مکانیک تحلیلی', initialLevel: 'متوسط', currentLevel: 'متوسط', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 3, mistakes: '', unresolved: '', upcoming: 'لاگرانژی و همیلتونی + تمرین مستقل' },
+      { id: 'th_statmech', pillar: 'تئوری', name: 'مکانیک آماری', initialLevel: 'قوی', currentLevel: 'قوی', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: 'کاربرد در اخترفیزیک' },
+      { id: 'th_quantum', pillar: 'تئوری', name: 'مکانیک کوانتومی', initialLevel: 'خوب', currentLevel: 'خوب', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: 'آماده‌سازی فاز اصلی تدریس' },
+      { id: 'th_optics', pillar: 'تئوری', name: 'اپتیک موجی', initialLevel: 'شروع‌نشده', currentLevel: 'شروع‌نشده', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 1, mistakes: '', unresolved: '', upcoming: 'تداخل و پراش' },
+      { id: 'th_astro', pillar: 'تئوری', name: 'اخترفیزیک', initialLevel: 'قوی', currentLevel: 'قوی', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 5, mistakes: '', unresolved: '', upcoming: 'Carroll & Ostlie' },
+      { id: 'th_galaxies', pillar: 'تئوری', name: 'اخترشناسی کهکشان‌ها', initialLevel: 'قوی', currentLevel: 'قوی', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: 'Galaxies in the Universe' },
+      { id: 'th_spherical', pillar: 'تئوری', name: 'هندسه کروی', initialLevel: 'خوب', currentLevel: 'خوب', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: 'مسائل ترکیبی سرعتی' },
+      { id: 'da_iran', pillar: 'تحلیل داده', name: 'مسائل المپیاد نجوم ایران', initialLevel: 'خوب', currentLevel: 'خوب', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'da_ioaa', pillar: 'تحلیل داده', name: 'مسائل IOAA سال‌های قبل', initialLevel: 'خوب', currentLevel: 'خوب', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '۲۰۲۳ تا ۲۰۲۶' },
+      { id: 'da_stats', pillar: 'تحلیل داده', name: 'آمار پیشرفته', initialLevel: 'متوسط', currentLevel: 'متوسط', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 3, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'da_prob', pillar: 'تحلیل داده', name: 'احتمال', initialLevel: 'متوسط', currentLevel: 'متوسط', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 3, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'da_linalg', pillar: 'تحلیل داده', name: 'جبر خطی', initialLevel: 'متوسط', currentLevel: 'متوسط', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 3, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'da_num', pillar: 'تحلیل داده', name: 'محاسبات عددی', initialLevel: 'خوب', currentLevel: 'خوب', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'da_err', pillar: 'تحلیل داده', name: 'تحلیل خطا', initialLevel: 'خوب', currentLevel: 'خوب', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'da_fit', pillar: 'تحلیل داده', name: 'نمودار و برازش داده', initialLevel: 'خوب', currentLevel: 'خوب', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'da_calc', pillar: 'تحلیل داده', name: 'مهارت ماشین‌حساب علمی', initialLevel: 'متوسط', currentLevel: 'متوسط', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 3, mistakes: '', unresolved: '', upcoming: 'تمرین سرعت رگرسیون و STAT' },
+      { id: 'ob_plan', pillar: 'رصد', name: 'پلنتاریوم', initialLevel: 'قوی', currentLevel: 'قوی', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'ob_dso', pillar: 'رصد', name: 'اجرام اعماق آسمان', initialLevel: 'قوی', currentLevel: 'قوی', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'ob_ast', pillar: 'رصد', name: 'صورتواره‌ها', initialLevel: 'قوی', currentLevel: 'قوی', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'ob_asteroids', pillar: 'رصد', name: 'سیارک‌ها', initialLevel: 'قوی', currentLevel: 'قوی', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'ob_polar', pillar: 'رصد', name: 'قطبی کردن تلسکوپ', initialLevel: 'قوی', currentLevel: 'قوی', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'ob_bin', pillar: 'رصد', name: 'ستاره‌های دوتایی', initialLevel: 'قوی', currentLevel: 'قوی', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'ob_naked', pillar: 'رصد', name: 'رصد غیرمسلح', initialLevel: 'قوی', currentLevel: 'قوی', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 5, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'ob_ang', pillar: 'رصد', name: 'زاویه‌سنجی', initialLevel: 'قوی', currentLevel: 'قوی', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 5, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'ob_mag', pillar: 'رصد', name: 'قدرسنجی', initialLevel: 'قوی', currentLevel: 'قوی', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'ob_geom', pillar: 'رصد', name: 'اپتیک هندسی', initialLevel: 'خوب', currentLevel: 'خوب', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'ob_inst', pillar: 'رصد', name: 'ابزارهای رصدی', initialLevel: 'خوب', currentLevel: 'خوب', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 4, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'ob_map', pillar: 'رصد', name: 'نگاشت نقشه', initialLevel: 'خوب', currentLevel: 'خوب', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 3, mistakes: '', unresolved: '', upcoming: '' },
+      { id: 'ob_indoor', pillar: 'رصد', name: 'رصد داخل سالن', initialLevel: 'خوب', currentLevel: 'خوب', studyHours: 0, problems: 0, assignmentsDone: 0, lastReview: '', confidence: 3, mistakes: '', unresolved: '', upcoming: '' }
+    ];
+
+    const INITIAL_EXAMS_V2 = [
+      { id: 'e1', name: 'آزمون افتتاحیه', pillar: 'تئوری', weight: 3, date: '۱۴۰۵/۰۹/۰۱', score: '', maxScore: 100, mistakes: '', weakTopics: '' },
+      { id: 'e2', name: 'آزمون مرحله اول کشوری', pillar: 'تئوری', weight: 3, date: '۱۴۰۵/۱۱/۱۰', score: '', maxScore: 100, mistakes: '', weakTopics: '' },
+      { id: 'e3', name: 'شبیه‌ساز جهانی ۱', pillar: 'تئوری', weight: 10, date: '۱۴۰۵/۱۰/۲۵', score: '', maxScore: 100, mistakes: '', weakTopics: '' },
+      { id: 'e4', name: 'شبیه‌ساز جهانی ۲', pillar: 'تئوری', weight: 10, date: '۱۴۰۵/۱۲/۱۵', score: '', maxScore: 100, mistakes: '', weakTopics: '' },
+      { id: 'e5', name: 'آزمون جامع مباحث ویژه ۱', pillar: 'تئوری', weight: 12, date: '۱۴۰۵/۱۱/۲۰', score: '', maxScore: 100, mistakes: '', weakTopics: '' },
+      { id: 'e6', name: 'آزمون جامع مباحث ویژه ۲', pillar: 'تئوری', weight: 12, date: '۱۴۰۵/۱۲/۲۲', score: '', maxScore: 100, mistakes: '', weakTopics: '' },
+      { id: 'e7', name: 'میان‌ترم تحلیل داده', pillar: 'تحلیل داده', weight: 12, date: '۱۴۰۵/۱۰/۲۸', score: '', maxScore: 100, mistakes: '', weakTopics: '' },
+      { id: 'e8', name: 'پایان‌ترم تحلیل داده', pillar: 'تحلیل داده', weight: 13, date: '۱۴۰۵/۱۲/۲۵', score: '', maxScore: 100, mistakes: '', weakTopics: '' },
+      { id: 'e9', name: 'آزمون‌های رصد (مجموع)', pillar: 'رصد', weight: 25, date: '۱۴۰۶/۰۱/۱۰', score: '', maxScore: 100, mistakes: '', weakTopics: '' }
+    ];
+
+    const INITIAL_OBS_SECTIONS = [
+      { id: 'os1', name: 'پلنتاریوم', practices: 0, confidence: 4, notes: '' },
+      { id: 'os2', name: 'اجرام اعماق آسمان', practices: 0, confidence: 4, notes: '' },
+      { id: 'os3', name: 'صورتواره‌ها و سیارک‌ها', practices: 0, confidence: 4, notes: '' },
+      { id: 'os4', name: 'قطبی کردن تلسکوپ', practices: 0, confidence: 4, notes: '' },
+      { id: 'os5', name: 'ستاره‌های دوتایی', practices: 0, confidence: 4, notes: '' },
+      { id: 'os6', name: 'رصد غیرمسلح', practices: 0, confidence: 5, notes: '' },
+      { id: 'os7', name: 'زاویه‌سنجی', practices: 0, confidence: 5, notes: '' },
+      { id: 'os8', name: 'قدرسنجی', practices: 0, confidence: 4, notes: '' },
+      { id: 'os9', name: 'تئوری رصد', practices: 0, confidence: 4, notes: '' },
+      { id: 'os10', name: 'رصد داخل سالن', practices: 0, confidence: 3, notes: '' }
+    ];
+
+    const INITIAL_ROUTINE_V2 = [
+      { id: 'r1', group: 'صبح', title: 'بیدار شدن و مرتب کردن تخت', plannedTime: '07:15', actualTime: '', duration: 10, done: false, notes: '' },
+      { id: 'r2', group: 'صبح', title: 'شستن صورت، مسواک و وضو', plannedTime: '07:25', actualTime: '', duration: 10, done: false, notes: '' },
+      { id: 'r3', group: 'صبح', title: 'نماز صبح (مطابق وقت شرعی)', plannedTime: '05:45', actualTime: '', duration: 15, done: false, notes: '' },
+      { id: 'r4', group: 'صبح', title: 'صبحانه، آماده‌سازی وسایل و بررسی برنامه روز', plannedTime: '07:35', actualTime: '', duration: 20, done: false, notes: '' },
+      { id: 'r5', group: 'روز', title: 'رفت‌وآمد و حضور در کلاس‌ها', plannedTime: '08:00', actualTime: '', duration: 270, done: false, notes: '' },
+      { id: 'r6', group: 'روز', title: 'نماز ظهر و عصر + ناهار و استراحت', plannedTime: '12:30', actualTime: '', duration: 60, done: false, notes: '' },
+      { id: 'r7', group: 'روز', title: 'ادامه کلاس‌ها / بازگشت', plannedTime: '14:00', actualTime: '', duration: 240, done: false, notes: '' },
+      { id: 'r8', group: 'عصر و شب', title: 'نماز مغرب و عشا + ورزش / پیاده‌روی سبک', plannedTime: '18:00', actualTime: '', duration: 45, done: false, notes: '' },
+      { id: 'r9', group: 'عصر و شب', title: 'بلوک مطالعه عمیق ۱ (۹۰ تا ۱۲۰ دقیقه)', plannedTime: '19:00', actualTime: '', duration: 105, done: false, notes: '' },
+      { id: 'r10', group: 'عصر و شب', title: 'شام و استراحت واقعی', plannedTime: '20:45', actualTime: '', duration: 30, done: false, notes: '' },
+      { id: 'r11', group: 'عصر و شب', title: 'بلوک مطالعه عمیق ۲ / حل تمرین / جزوه‌نویسی', plannedTime: '21:15', actualTime: '', duration: 90, done: false, notes: '' },
+      { id: 'r12', group: 'شب', title: 'بهداشت شبانه، آماده‌سازی فردا و خواب (۸-۱۰ ساعت)', plannedTime: '23:15', actualTime: '', duration: 480, done: false, notes: '' }
+    ];
+
+    // Pre-loaded schedule from user's uploaded image (5 to 10 Dey 1405 / Dec 26 to Dec 31, 2026)
+    const INITIAL_WEEK_EVENTS_DEY5 = [
+      { id: 'w1_1', day: 0, start: '07:30', end: '10:00', title: 'تقویت شهود و حل مسئله فیزیکی (سهراب ملکی)', type: 'class_in_person', subject: 'دینامیک', plannedMins: 150, actualMins: 0, completed: false, notes: 'شنبه ۵ دی' },
+      { id: 'w1_2', day: 0, start: '10:45', end: '14:00', title: 'مکانیک آماری پیشرفته و اخترفیزیک (محمدامین صادقیان)', type: 'class_in_person', subject: 'مکانیک آماری', plannedMins: 195, actualMins: 0, completed: false, notes: 'شنبه ۵ دی' },
+      { id: 'w1_3', day: 0, start: '15:30', end: '18:15', title: 'ریاضی پایه — مجازی (رائد قنبری)', type: 'class_online', subject: 'جبر خطی', plannedMins: 165, actualMins: 0, completed: false, notes: 'شنبه ۵ دی' },
+      { id: 'w1_4', day: 1, start: '08:00', end: '12:00', title: 'نسبیت خاص (دکتر امین نصیری)', type: 'class_in_person', subject: 'نسبیت خاص', plannedMins: 240, actualMins: 0, completed: false, notes: 'یکشنبه ۶ دی' },
+      { id: 'w1_5', day: 1, start: '13:00', end: '17:00', title: 'مکانیک پیشرفته (محمدحسین شریفی)', type: 'class_in_person', subject: 'مکانیک تحلیلی', plannedMins: 240, actualMins: 0, completed: false, notes: 'یکشنبه ۶ دی' },
+      { id: 'w1_6', day: 2, start: '08:00', end: '12:30', title: 'مباحثی ویژه در نجوم کروی (شایان عزیزی)', type: 'class_in_person', subject: 'هندسه کروی', plannedMins: 270, actualMins: 0, completed: false, notes: 'دوشنبه ۷ دی' },
+      { id: 'w1_7', day: 2, start: '13:30', end: '17:45', title: 'الکترومغناطیس (امین عالیپور)', type: 'class_in_person', subject: 'الکترومغناطیس', plannedMins: 255, actualMins: 0, completed: false, notes: 'دوشنبه ۷ دی' },
+      { id: 'w1_8', day: 3, start: '09:00', end: '11:00', title: 'تعطیل — مطالعه مستقل پیشنهادی: نسبیت خاص (Resnick)', type: 'deep_study', subject: 'نسبیت خاص', plannedMins: 120, actualMins: 0, completed: false, notes: 'سه‌شنبه ۸ دی (تعطیل)' },
+      { id: 'w1_9', day: 4, start: '19:00', end: '20:30', title: 'حل تمرین — مجازی (جمعی از اساتید)', type: 'class_online', subject: 'حل تمرین', plannedMins: 90, actualMins: 0, completed: false, notes: 'چهارشنبه ۹ دی' },
+      { id: 'w1_10', day: 5, start: '08:00', end: '12:00', title: 'مدرن - گلگرخوانی (دکتر آرمان وثیق‌زاده)', type: 'class_in_person', subject: 'اخترفیزیک', plannedMins: 240, actualMins: 0, completed: false, notes: 'پنج‌شنبه ۱۰ دی' },
+      { id: 'w1_11', day: 5, start: '13:30', end: '16:00', title: 'تحلیل داده (سجاد موسوی)', type: 'class_in_person', subject: 'مسائل المپیاد نجوم ایران', plannedMins: 150, actualMins: 0, completed: false, notes: 'پنج‌شنبه ۱۰ دی' },
+      { id: 'w1_12', day: 5, start: '19:00', end: '20:30', title: 'حل تمرین — مجازی (جمعی از اساتید)', type: 'class_online', subject: 'حل تمرین', plannedMins: 90, actualMins: 0, completed: false, notes: 'پنج‌شنبه ۱۰ دی' }
+    ];
+
+    function createDefaultV2State() {
+      const wk = getWeekKey();
+      return {
+        schemaVersion: 2,
+        currentWeekKey: wk,
+        weeks: { [wk]: INITIAL_WEEK_EVENTS_DEY5 },
+        tasks: [],
+        backlog: [],
+        focusSessions: [],
+        subjects: INITIAL_SUBJECTS_V2,
+        classNotes: [],
+        exams: INITIAL_EXAMS_V2,
+        routine: INITIAL_ROUTINE_V2,
+        prayerSettings: {
+          mode: 'auto',
+          city: 'تهران',
+          lat: 35.6892,
+          lng: 51.3890,
+          tz: 3.5,
+          method: 'tehran',
+          manualTimes: { fajr: '05:45', dhuhr: '12:08', asr: '14:40', maghrib: '17:12', isha: '18:30' }
+        },
+        sleepTarget: { bedtime: '23:30', wake: '07:30', minHours: 8 },
+        sleepLogs: [],
+        obsSections: INITIAL_OBS_SECTIONS,
+        obsNights: [],
+        nextExam: { title: 'شبیه‌ساز جهانی ۱ و میان‌ترم تحلیل داده', date: '2027-01-20' },
+        weeklyReports: []
+      };
+    }
+
+    // Safe Non-Destructive Migration from V1 -> V2 (Restored!)
+    function loadAndMigrateState() {
+      const defaults = createDefaultV2State();
+      try {
+        const rawV2 = localStorage.getItem(V2_KEY);
+        if (rawV2) {
+          const parsedV2 = JSON.parse(rawV2);
+          if (parsedV2 && typeof parsedV2 === 'object') {
+            return {
+              state: { ...defaults, ...parsedV2, schemaVersion: 2 },
+              migrated: false
+            };
+          }
+        }
+        const rawV1 = localStorage.getItem(V1_KEY);
+        if (rawV1) {
+          localStorage.setItem(V1_PRE_MIGRATION_BACKUP, rawV1);
+          const v1 = JSON.parse(rawV1);
+          const migratedState = {
+            ...defaults,
+            tasks: Array.isArray(v1.tasks) ? v1.tasks : [],
+            exams: Array.isArray(v1.exams) && v1.exams.length ? v1.exams : defaults.exams,
+            routine: Array.isArray(v1.routine) && v1.routine.length ? v1.routine : defaults.routine,
+            obsNights: Array.isArray(v1.obsNights) ? v1.obsNights : [],
+            nextExam: v1.nextExam || defaults.nextExam,
+            schemaVersion: 2
+          };
+          localStorage.setItem(V2_KEY, JSON.stringify(migratedState));
+          return { state: migratedState, migrated: true };
+        }
+      } catch (e) {
+        console.error('Migration/Load error:', e);
+      }
+      return { state: defaults, migrated: false };
+    }
+
+    // Offscreen Canvas Image Resizer (Max 1600px, JPEG 0.85) to reduce OpenAI token cost
+    function resizeImageToBase64(file, maxDim = 1600, quality = 0.85) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('خطا در خواندن فایل تصویر.'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('فرمت تصویر قابل پردازش نیست.'));
+          img.onload = () => {
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              if (width >= height) {
+                height = Math.round((height * maxDim) / width);
+                width = maxDim;
+              } else {
+                width = Math.round((width * maxDim) / height);
+                height = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // OpenAI Chat Completions Vision API Helper
+    async function callOpenAIVision(messages, apiKey, model = 'gpt-4o-mini', endpoint = DEFAULT_OPENAI_ENDPOINT) {
+      const cleanKey = (apiKey || '').trim();
+      const cleanEndpoint = (endpoint || DEFAULT_OPENAI_ENDPOINT).trim() || DEFAULT_OPENAI_ENDPOINT;
+      if (!cleanKey) {
+        throw { code: 'NO_KEY', message: 'کلید OpenAI API وارد نشده است. ابتدا کلید sk-... خود را وارد و ذخیره کنید.' };
+      }
+      try {
+        const res = await fetch(cleanEndpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${cleanKey}`
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0.1,
+            response_format: { type: 'json_object' },
+            messages
+          })
+        });
+        if (!res.ok) {
+          let errBody = '';
+          try { errBody = await res.text(); } catch {}
+          if (res.status === 401) {
+            throw { code: 401, message: 'کلید API نامعتبر است؛ کلید sk-... را بررسی کن.' };
+          }
+          if (res.status === 429 || errBody.includes('insufficient_quota')) {
+            throw { code: 429, message: 'موجودی اعتبار API در حساب OpenAI صفر است یا به سقف مجاز رسیده‌ای.' };
+          }
+          throw { code: res.status, message: `خطای سرور OpenAI (کد ${res.status}).` };
+        }
+        return await res.json();
+      } catch (err) {
+        if (err && err.code) throw err;
+        throw { code: 'NETWORK', message: 'خطا در اتصال به سرور OpenAI؛ دسترسی اینترنت یا آدرس Endpoint را بررسی کن.' };
+      }
+    }
+
+    function OpenAIApiConfigCard({ showToast, compact = false }) {
+      const [apiKey, setApiKey] = useState(() => localStorage.getItem(OPENAI_KEY_STORAGE) || '');
+      const [endpoint, setEndpoint] = useState(() => localStorage.getItem(OPENAI_ENDPOINT_STORAGE) || DEFAULT_OPENAI_ENDPOINT);
+      const [model, setModel] = useState(() => localStorage.getItem(OPENAI_MODEL_STORAGE) || 'gpt-4o-mini');
+      const [showKey, setShowKey] = useState(false);
+      const [testing, setTesting] = useState(false);
+      const [status, setStatus] = useState(null);
+
+      const saveConfig = () => {
+        localStorage.setItem(OPENAI_KEY_STORAGE, apiKey.trim());
+        localStorage.setItem(OPENAI_ENDPOINT_STORAGE, endpoint.trim() || DEFAULT_OPENAI_ENDPOINT);
+        localStorage.setItem(OPENAI_MODEL_STORAGE, model);
+        setStatus({ ok: true, text: 'تنظیمات OpenAI در حافظه مرورگر ذخیره شد.' });
+        if (showToast) showToast('تنظیمات کلید OpenAI ذخیره شد.');
+      };
+
+      const clearKey = () => {
+        setApiKey('');
+        localStorage.removeItem(OPENAI_KEY_STORAGE);
+        setStatus({ ok: false, text: 'کلید OpenAI از حافظه مرورگر پاک شد.' });
+        if (showToast) showToast('کلید OpenAI حذف شد.');
+      };
+
+      const testConnection = async () => {
+        setTesting(true);
+        setStatus(null);
+        try {
+          await callOpenAIVision(
+            [{ role: 'user', content: 'Return JSON: {"ok": true}' }],
+            apiKey,
+            model,
+            endpoint
+          );
+          setStatus({ ok: true, text: `اتصال با مدل ${model} با موفقیت برقرار شد!` });
+          if (showToast) showToast('اتصال به سرور OpenAI برقرار است.');
+        } catch (err) {
+          setStatus({ ok: false, text: err.message || 'خطا در برقراری اتصال.' });
+        } finally {
+          setTesting(false);
+        }
+      };
+
+      return (
+        <div className={`rounded-2xl border border-gold-500/30 bg-navy-900/90 ${compact ? 'p-3.5' : 'p-4'} space-y-3 text-xs`}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="font-bold text-gold-400">تنظیمات OpenAI Vision OCR (مدل gpt-4o-mini)</div>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
+              {apiKey.trim() ? 'کلید ثبت شده' : 'کلید ثبت نشده'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div>
+              <label className="text-[11px] text-slate-400 block mb-1">کلید OpenAI API (شروع با sk-...)</label>
+              <div className="flex gap-1.5">
+                <input
+                  type={showKey ? 'text' : 'password'}
+                  dir="ltr"
+                  placeholder="sk-..."
+                  value={apiKey}
+                  onChange={(e) => { setApiKey(e.target.value); setStatus(null); }}
+                  className="flex-1 bg-navy-800 border border-white/10 rounded-xl px-3 py-2 text-white font-mono text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey(!showKey)}
+                  className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-[11px] shrink-0"
+                >
+                  {showKey ? 'مخفی' : 'نمایش'}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[11px] text-slate-400 block mb-1">مدل استخراج تصویر</label>
+              <select
+                value={model}
+                onChange={(e) => { setModel(e.target.value); localStorage.setItem(OPENAI_MODEL_STORAGE, e.target.value); }}
+                className="w-full bg-navy-800 border border-white/10 rounded-xl px-3 py-2 text-white text-xs"
+              >
+                {OPENAI_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>{m.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="text-[11px] text-slate-400 block mb-1">آدرس سرور (اختیاری / Proxy)</label>
+              <input
+                type="text"
+                dir="ltr"
+                value={endpoint}
+                onChange={(e) => setEndpoint(e.target.value)}
+                placeholder={DEFAULT_OPENAI_ENDPOINT}
+                className="w-full bg-navy-800 border border-white/10 rounded-xl px-3 py-1.5 text-slate-200 font-mono text-[11px]"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={saveConfig}
+                className="px-3.5 py-1.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-bold text-xs"
+              >
+                ذخیره کلید
+              </button>
+              <button
+                type="button"
+                onClick={testConnection}
+                disabled={testing}
+                className="px-3.5 py-1.5 rounded-xl bg-cyanx-500 hover:bg-cyanx-400 text-navy-950 font-bold text-xs disabled:opacity-50"
+              >
+                {testing ? 'در حال تست اتصال...' : 'تست اتصال'}
+              </button>
+              <button
+                type="button"
+                onClick={clearKey}
+                className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs"
+              >
+                پاک کردن کلید
+              </button>
+            </div>
+            <span className="text-[10px] text-slate-400">
+              امنیت: کلید فقط در مرورگر شما (astro_gold_openai_key) می‌ماند و هرگز در بکاپ JSON ذخیره نمی‌شود.
+            </span>
+          </div>
+
+          {status && (
+            <div className={`p-2.5 rounded-xl text-xs font-medium border ${
+              status.ok ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200' : 'bg-rose-950/60 border-rose-500/40 text-rose-200'
+            }`}>
+              {status.text}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // 3. MAIN APPLICATION
+    // =========================================================================
+    function App() {
+      const init = useMemo(() => loadAndMigrateState(), []);
+      const [state, setState] = useState(init.state);
+      const [tab, setTab] = useState('dashboard');
+      const [now, setNow] = useState(new Date());
+      const [mobileOpen, setMobileOpen] = useState(false);
+      const [toast, setToast] = useState(null);
+      const [confirmDlg, setConfirmDlg] = useState(null);
+      const [settingsOpen, setSettingsOpen] = useState(false);
+      const [focusTarget, setFocusTarget] = useState(null);
+
+      const showToast = (msg, type = 'success') => {
+        setToast({ msg, type });
+        setTimeout(() => setToast(null), 3500);
+      };
+
+      useEffect(() => {
+        if (init.migrated) {
+          showToast('داده‌های نسخه اول با موفقیت و بدون حذف اطلاعات به نسخه ۲ منتقل شد.');
+        }
+      }, []);
+
+      useEffect(() => {
+        const id = setInterval(() => setNow(new Date()), 1000);
+        return () => clearInterval(id);
+      }, []);
+
+      useEffect(() => {
+        try {
+          localStorage.setItem(V2_KEY, JSON.stringify(state));
+        } catch (e) {}
+      }, [state]);
+
+      const createSnapshot = (label = 'پشتیبان خودکار') => {
+        try {
+          const existing = JSON.parse(localStorage.getItem(ROLLING_BACKUPS_KEY) || '[]');
+          const snap = { id: genId('bak'), at: formatJalaliFull(new Date()), label, data: state };
+          const updated = [snap, ...existing].slice(0, 5);
+          localStorage.setItem(ROLLING_BACKUPS_KEY, JSON.stringify(updated));
+        } catch (e) {}
+      };
+
+      const activePrayers = useMemo(() => {
+        const ps = state.prayerSettings;
+        if (ps.mode === 'manual') return ps.manualTimes;
+        return calculatePrayerTimes(now, Number(ps.lat), Number(ps.lng), Number(ps.tz), ps.method);
+      }, [state.prayerSettings, now]);
+
+      const currentEvents = state.weeks[state.currentWeekKey] || [];
+      const setCurrentEvents = (updater) => {
+        setState((prev) => {
+          const curr = prev.weeks[prev.currentWeekKey] || [];
+          const next = typeof updater === 'function' ? updater(curr) : updater;
+          return { ...prev, weeks: { ...prev.weeks, [prev.currentWeekKey]: next } };
+        });
+      };
+
+      const conflicts = useMemo(() => {
+        const list = [];
+        for (let d = 0; d < 7; d++) {
+          const dayEvs = currentEvents.filter((e) => e.day === d).sort((a, b) => timeToMins(a.start) - timeToMins(b.start));
+          for (let i = 0; i < dayEvs.length - 1; i++) {
+            if (timeToMins(dayEvs[i].end) > timeToMins(dayEvs[i + 1].start)) {
+              list.push({ day: d, a: dayEvs[i], b: dayEvs[i + 1] });
+            }
+          }
+        }
+        return list;
+      }, [currentEvents]);
+
+      const launchFocus = (target) => {
+        setFocusTarget(target);
+        setTab('focus');
+      };
+
+      const navItems = [
+        { id: 'dashboard', label: 'داشبورد', icon: '✦' },
+        { id: 'planner', label: 'برنامه‌ریز هفتگی', icon: '📅', badge: conflicts.length || null },
+        { id: 'tasks', label: 'تکالیف و پروژه‌ها', icon: '☑', badge: state.tasks.filter((t) => t.status !== 'تحویل‌شده').length || null },
+        { id: 'focus', label: 'حالت تمرکز', icon: '⏱' },
+        { id: 'backlog', label: 'مدیریت عقب‌افتادگی', icon: '📥', badge: state.backlog.length || null },
+        { id: 'routine', label: 'روتین، نماز و خواب', icon: '☀' },
+        { id: 'progress', label: 'پیشرفت علمی', icon: '📚' },
+        { id: 'exams', label: 'تحلیل آزمون‌ها', icon: '🏆' },
+        { id: 'observatory', label: 'رصدخانه', icon: '🔭' },
+        { id: 'review', label: 'گزارش هفتگی', icon: '📊' }
+      ];
+
+      return (
+        <div className="min-h-screen flex flex-col md:flex-row">
+          <aside className="no-print hidden md:flex flex-col w-64 bg-navy-900/95 border-l border-white/10 p-4 sticky top-0 h-screen">
+            <div className="flex items-center justify-between pb-4 border-b border-white/10">
+              <div>
+                <h1 className="text-base font-extrabold text-gold-400">ASTRO GOLD V2</h1>
+                <p className="text-[11px] text-cyanx-400">مرکز فرماندهی IOAA 2027</p>
+              </div>
+              <button onClick={() => setSettingsOpen(true)} className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 text-xs" title="تنظیمات و پشتیبان‌گیری">
+                ⚙
+              </button>
+            </div>
+
+            <nav className="flex-1 py-3 space-y-1 overflow-y-auto">
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => setTab(item.id)}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition ${
+                    tab === item.id
+                      ? 'bg-gold-500/20 text-gold-400 border border-gold-500/30 font-bold'
+                      : 'text-slate-300 hover:bg-white/5 border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <span>{item.icon}</span>
+                    <span>{item.label}</span>
+                  </span>
+                  {item.badge ? (
+                    <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-cyanx-500/20 text-cyanx-400 font-bold">{item.badge}</span>
+                  ) : null}
+                </button>
+              ))}
+            </nav>
+
+            <div className="pt-3 border-t border-white/10 text-[11px] text-slate-400 space-y-1">
+              <div className="flex justify-between"><span>هدف:</span><span className="text-gold-400 font-bold">۵ سهمیه از ۱۳</span></div>
+              <div className="flex justify-between"><span>خواب استاندارد:</span><span className="text-indigo-300 font-bold">۸ تا ۱۰ ساعت</span></div>
+            </div>
+          </aside>
+
+          <header className="no-print md:hidden sticky top-0 z-30 bg-navy-900/95 backdrop-blur border-b border-white/10 px-4 py-3 flex items-center justify-between">
+            <div>
+              <h1 className="text-sm font-extrabold text-gold-400">ASTRO GOLD V2</h1>
+              <p className="text-[10px] text-cyanx-400">{formatJalaliFull(now)}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button onClick={() => setSettingsOpen(true)} className="px-2.5 py-1.5 rounded-lg bg-white/5 text-xs">⚙</button>
+              <button onClick={() => setMobileOpen(!mobileOpen)} className="px-3 py-1.5 rounded-lg bg-gold-500/20 text-gold-400 text-xs font-bold">
+                {mobileOpen ? 'بستن' : 'منو'}
+              </button>
+            </div>
+          </header>
+
+          {mobileOpen && (
+            <div className="no-print md:hidden fixed inset-0 z-40 bg-black/75" onClick={() => setMobileOpen(false)}>
+              <div className="absolute right-0 top-0 bottom-0 w-72 bg-navy-900 border-l border-white/10 p-4 space-y-1 overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+                {navItems.map((item) => (
+                  <button
+                    key={item.id}
+                    onClick={() => { setTab(item.id); setMobileOpen(false); }}
+                    className={`w-full text-right px-3 py-2.5 rounded-xl text-sm flex items-center gap-2 ${
+                      tab === item.id ? 'bg-gold-500/20 text-gold-400 font-bold' : 'text-slate-300'
+                    }`}
+                  >
+                    <span>{item.icon}</span><span>{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <main className="flex-1 p-4 md:p-6 pb-20 md:pb-8 max-w-[1440px] w-full mx-auto">
+            {tab === 'dashboard' && (
+              <DashboardView
+                state={state} setState={setState} now={now} activePrayers={activePrayers}
+                currentEvents={currentEvents} onNavigate={setTab} onLaunchFocus={launchFocus}
+              />
+            )}
+            {tab === 'planner' && (
+              <PlannerView
+                state={state} setState={setState} currentEvents={currentEvents} setCurrentEvents={setCurrentEvents}
+                conflicts={conflicts} activePrayers={activePrayers} showToast={showToast} setConfirmDlg={setConfirmDlg}
+                onLaunchFocus={launchFocus}
+              />
+            )}
+            {tab === 'tasks' && (
+              <TasksView state={state} setState={setState} showToast={showToast} setConfirmDlg={setConfirmDlg} onLaunchFocus={launchFocus} />
+            )}
+            {tab === 'focus' && (
+              <FocusModeView state={state} setState={setState} initialTarget={focusTarget} showToast={showToast} />
+            )}
+            {tab === 'backlog' && (
+              <BacklogView state={state} setState={setState} currentEvents={currentEvents} setCurrentEvents={setCurrentEvents} showToast={showToast} />
+            )}
+            {tab === 'routine' && (
+              <RoutineView state={state} setState={setState} activePrayers={activePrayers} showToast={showToast} />
+            )}
+            {tab === 'progress' && (
+              <AcademicProgressView state={state} setState={setState} showToast={showToast} />
+            )}
+            {tab === 'exams' && (
+              <ExamAnalyticsView state={state} setState={setState} showToast={showToast} setConfirmDlg={setConfirmDlg} />
+            )}
+            {tab === 'observatory' && (
+              <ObservatoryView state={state} setState={setState} showToast={showToast} />
+            )}
+            {tab === 'review' && (
+              <WeeklyReviewView state={state} setState={setState} currentEvents={currentEvents} showToast={showToast} />
+            )}
+          </main>
+
+          {settingsOpen && (
+            <SettingsBackupModal
+              state={state} setState={setState} onClose={() => setSettingsOpen(false)}
+              showToast={showToast} setConfirmDlg={setConfirmDlg} createSnapshot={createSnapshot}
+            />
+          )}
+
+          {confirmDlg && (
+            <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+              <div className="glass rounded-2xl max-w-md w-full p-6 space-y-4 border border-white/15">
+                <h3 className="text-base font-bold text-white">{confirmDlg.title}</h3>
+                <p className="text-sm text-slate-300 leading-relaxed">{confirmDlg.message}</p>
+                <div className="flex justify-end gap-2">
+                  <button onClick={() => setConfirmDlg(null)} className="px-4 py-2 rounded-xl bg-white/10 text-xs">انصراف</button>
+                  <button
+                    onClick={() => { confirmDlg.onConfirm(); setConfirmDlg(null); }}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold ${confirmDlg.danger ? 'bg-rose-600 text-white' : 'bg-gold-500 text-navy-950'}`}
+                  >
+                    تأیید
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {toast && (
+            <div className={`fixed bottom-5 left-5 z-50 px-4 py-3 rounded-xl text-xs font-bold shadow-xl border ${
+              toast.type === 'error' ? 'bg-rose-950 border-rose-500/50 text-rose-200' : 'bg-emerald-950 border-emerald-500/50 text-emerald-200'
+            }`}>
+              {toast.msg}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function DashboardView({ state, now, activePrayers, currentEvents, onNavigate, onLaunchFocus }) {
+      const todayIdx = getPersianDayIndex(now);
+      const todayEvents = currentEvents.filter((e) => e.day === todayIdx).sort((a, b) => timeToMins(a.start) - timeToMins(b.start));
+      const openTasks = state.tasks.filter((t) => t.status !== 'تحویل‌شده');
+      const latestSleep = state.sleepLogs[state.sleepLogs.length - 1];
+      const daysToExam = Math.max(0, Math.ceil((new Date(state.nextExam.date) - now) / 86400000));
+      const actualTodayMins = state.focusSessions
+        .filter((s) => s.date === getTodayISO())
+        .reduce((a, b) => a + b.actualMins, 0);
+
+      return (
+        <div className="space-y-6">
+          <div className="glass rounded-2xl p-5 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+            <div>
+              <div className="text-xs text-cyanx-400">{formatJalaliFull(now)}</div>
+              <h2 className="text-xl md:text-2xl font-extrabold text-white mt-1">مرکز فرماندهی طلای نجوم — IOAA 2027</h2>
+              <p className="text-xs text-slate-400 mt-1">مسیر ۵ سهمیه تیم ملی • ظرفیت مطالعه مستقل: ۳ تا ۴ ساعت • بلوک‌های عمیق ۹۰-۱۲۰ دقیقه</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="bg-navy-950/80 border border-white/10 rounded-xl px-4 py-2 text-center">
+                <div className="text-[10px] text-slate-400">ساعت زنده</div>
+                <div className="text-xl font-mono font-bold text-gold-400">
+                  {now.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                </div>
+              </div>
+              <button onClick={() => onLaunchFocus({ subject: 'نسبیت خاص', task: 'مطالعه عمیق آزاد' })} className="px-4 py-3 rounded-xl bg-gold-500 hover:bg-gold-400 text-navy-950 font-bold text-xs">
+                شروع حالت تمرکز
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="glass rounded-2xl p-4">
+              <div className="text-xs text-slate-400">شمارش معکوس آزمون بعدی</div>
+              <div className="text-3xl font-extrabold text-gold-400 mt-1">{daysToExam} <span className="text-xs font-normal text-slate-400">روز</span></div>
+              <div className="text-[11px] text-slate-300 mt-1 truncate">{state.nextExam.title}</div>
+            </div>
+            <div className="glass rounded-2xl p-4">
+              <div className="text-xs text-slate-400">مطالعه واقعی امروز (حالت تمرکز)</div>
+              <div className="text-3xl font-extrabold text-cyanx-400 mt-1">{(actualTodayMins / 60).toFixed(1)} <span className="text-xs font-normal text-slate-400">ساعت</span></div>
+              <div className="text-[11px] text-slate-400 mt-1">هدف روزانه: ۳ تا ۴ ساعت</div>
+            </div>
+            <div className="glass rounded-2xl p-4">
+              <div className="text-xs text-slate-400">تکالیف باز و عقب‌افتادگی</div>
+              <div className="text-3xl font-extrabold text-rose-400 mt-1">{openTasks.length} <span className="text-xs font-normal text-slate-400">تکلیف</span></div>
+              <div className="text-[11px] text-slate-400 mt-1">{state.backlog.length} مورد در صف عقب‌افتادگی</div>
+            </div>
+            <div className={`glass rounded-2xl p-4 ${latestSleep && latestSleep.hours < 8 ? 'border-rose-500/50 bg-rose-950/30' : ''}`}>
+              <div className="text-xs text-slate-400">نگهبان خواب (۸ تا ۱۰ ساعت)</div>
+              <div className="text-3xl font-extrabold text-indigo-300 mt-1">
+                {latestSleep ? `${latestSleep.hours} ساعت` : 'ثبت‌نشده'}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">
+                {latestSleep && latestSleep.hours < 8 ? 'هشدار: خواب کمتر از ۸ ساعت! خواب را قربانی درس نکن.' : 'هدف شبانه: ۲۳:۳۰ تا ۰۷:۳۰'}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div className="lg:col-span-2 glass rounded-2xl p-5 space-y-3">
+              <div className="flex justify-between items-center">
+                <h3 className="font-bold text-white">برنامه امروز ({DAYS_FA[todayIdx]})</h3>
+                <button onClick={() => onNavigate('planner')} className="text-xs text-cyanx-400">تقویم کامل ←</button>
+              </div>
+              {todayEvents.length === 0 ? (
+                <div className="py-10 text-center border border-dashed border-white/10 rounded-xl space-y-2">
+                  <p className="text-sm text-slate-400">برنامه‌ای برای امروز ثبت نشده است.</p>
+                  <button onClick={() => onNavigate('planner')} className="px-4 py-2 rounded-xl bg-cyanx-500/20 text-cyanx-400 text-xs font-bold">
+                    ورود به برنامه‌ریز هوشمند هفته
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {todayEvents.map((ev) => {
+                    const meta = EVENT_TYPES[ev.type] || EVENT_TYPES.deep_study;
+                    return (
+                      <div key={ev.id} className={`p-3 rounded-xl border flex justify-between items-center ${meta.cls} ${ev.completed ? 'opacity-60' : ''}`}>
+                        <div>
+                          <div className={`text-sm font-bold ${ev.completed ? 'line-through' : ''}`}>{ev.title}</div>
+                          <div className="text-[11px] opacity-80">{meta.label}</div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs bg-black/30 px-2 py-1 rounded">{ev.start} - {ev.end}</span>
+                          <button onClick={() => onLaunchFocus({ subject: ev.subject || ev.title, task: ev.title, eventId: ev.id })} className="px-2 py-1 rounded bg-white/10 text-[11px]">تمرکز</button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-4">
+              <div className="glass rounded-2xl p-5 space-y-3">
+                <div className="flex justify-between items-center">
+                  <h3 className="text-sm font-bold text-violet-300">اوقات شرعی ({state.prayerSettings.city})</h3>
+                  <button onClick={() => onNavigate('routine')} className="text-xs text-cyanx-400">تنظیم</button>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5 text-center text-xs">
+                  {[['fajr', 'صبح'], ['dhuhr', 'ظهر'], ['asr', 'عصر'], ['maghrib', 'مغرب'], ['isha', 'عشا']].map(([k, l]) => (
+                    <div key={k} className="bg-navy-800 rounded-lg p-2">
+                      <div className="text-[10px] text-slate-400">{l}</div>
+                      <div className="font-mono font-bold text-violet-200 mt-0.5">{activePrayers[k]}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="glass rounded-2xl p-5 space-y-2">
+                <div className="flex justify-between items-center">
+                  <h3 className="text-sm font-bold text-gold-400">تکالیف باز</h3>
+                  <button onClick={() => onNavigate('tasks')} className="text-xs text-cyanx-400">همه</button>
+                </div>
+                {openTasks.length === 0 ? (
+                  <p className="text-xs text-slate-400">تکلیف بازی ثبت نشده است.</p>
+                ) : (
+                  openTasks.slice(0, 4).map((t) => (
+                    <div key={t.id} className="p-2.5 rounded-xl bg-navy-800/80 flex justify-between text-xs">
+                      <span className="truncate font-semibold">{t.title}</span>
+                      <span className="text-gold-400 shrink-0">{t.deadline || 'بدون ددلاین'}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function PlannerView({ state, setState, currentEvents, setCurrentEvents, conflicts, activePrayers, showToast, setConfirmDlg, onLaunchFocus }) {
+      const [viewMode, setViewMode] = useState('week');
+      const [selectedDay, setSelectedDay] = useState(getPersianDayIndex());
+      const [dragId, setDragId] = useState(null);
+      const [editEv, setEditEv] = useState(null);
+      const [wizardOpen, setWizardOpen] = useState(false);
+
+      const weekKeys = Object.keys(state.weeks).sort().reverse();
+      const conflictIds = new Set(conflicts.flatMap((c) => [c.a.id, c.b.id]));
+
+      const createNewWeek = () => {
+        const d = new Date();
+        d.setDate(d.getDate() + 7 * weekKeys.length);
+        const wk = getWeekKey(d);
+        setState((prev) => ({
+          ...prev,
+          currentWeekKey: wk,
+          weeks: { ...prev.weeks, [wk]: prev.weeks[wk] || [] }
+        }));
+        showToast('هفته جدید در آرشیو ایجاد شد (برنامه هفته‌های قبل حفظ شده‌اند).');
+      };
+
+      const saveEvent = () => {
+        if (!editEv.title.trim()) return showToast('عنوان فعالیت را وارد کنید.', 'error');
+        if (timeToMins(editEv.end) <= timeToMins(editEv.start)) return showToast('ساعت پایان باید بعد از شروع باشد.', 'error');
+        const plannedMins = timeToMins(editEv.end) - timeToMins(editEv.start);
+        if (editEv.id) {
+          setCurrentEvents((prev) => prev.map((e) => (e.id === editEv.id ? { ...editEv, plannedMins } : e)));
+        } else {
+          setCurrentEvents((prev) => [...prev, { ...editEv, id: genId('ev'), plannedMins }]);
+        }
+        setEditEv(null);
+        showToast('رویداد ذخیره شد.');
+      };
+
+      const adjustDuration = (ev, deltaMins, e) => {
+        e.stopPropagation();
+        const newEnd = Math.min(24 * 60, Math.max(timeToMins(ev.start) + 15, timeToMins(ev.end) + deltaMins));
+        setCurrentEvents((prev) =>
+          prev.map((x) => (x.id === ev.id ? { ...x, end: minsToTime(newEnd), plannedMins: newEnd - timeToMins(ev.start) } : x))
+        );
+      };
+
+      const sendToBacklog = (ev, e) => {
+        e.stopPropagation();
+        setState((prev) => ({
+          ...prev,
+          backlog: [
+            { id: genId('bl'), title: ev.title, subject: ev.subject || '', estMins: ev.plannedMins || 90, priority: 'بالا', sourceDay: DAYS_FA[ev.day], createdAt: formatJalaliShort() },
+            ...prev.backlog
+          ]
+        }));
+        showToast('فعالیت ناتمام به صف عقب‌افتادگی (Backlog) منتقل شد.');
+      };
+
+      const exportCSV = () => {
+        const header = 'روز,شروع,پایان,مدت(دقیقه),عنوان,نوع,انجام‌شده\n';
+        const rows = currentEvents.map((e) => `${DAYS_FA[e.day]},${e.start},${e.end},${e.plannedMins},"${e.title}",${EVENT_TYPES[e.type]?.label || e.type},${e.completed ? 'بله' : 'خیر'}`).join('\n');
+        const blob = new Blob(['\uFEFF' + header + rows], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `astro-gold-week-${state.currentWeekKey}.csv`;
+        a.click();
+      };
+
+      return (
+        <div className="space-y-4">
+          <div className="glass rounded-2xl p-4 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
+            <div>
+              <h2 className="text-lg font-extrabold text-gold-400">برنامه‌ریز هوشمند هفتگی</h2>
+              <p className="text-xs text-slate-400">Drag & Drop • تغییر سریع مدت (+/-۱۵د) • تشخیص تداخل • آرشیو هفته‌ها</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={state.currentWeekKey}
+                onChange={(e) => setState((prev) => ({ ...prev, currentWeekKey: e.target.value }))}
+                className="bg-navy-800 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white"
+              >
+                {weekKeys.map((wk) => <option key={wk} value={wk}>هفته {wk}</option>)}
+              </select>
+              <button onClick={createNewWeek} className="px-3 py-1.5 rounded-xl bg-white/10 text-xs">+ هفته جدید</button>
+              <button onClick={() => setViewMode(viewMode === 'week' ? 'day' : 'week')} className="px-3 py-1.5 rounded-xl bg-white/10 text-xs">
+                {viewMode === 'week' ? 'نمای روزانه' : 'نمای هفتگی'}
+              </button>
+              <button
+                onClick={() => setEditEv({ id: null, day: selectedDay, start: '19:00', end: '20:30', title: '', type: 'deep_study', subject: '', actualMins: 0, completed: false, notes: '' })}
+                className="px-3 py-1.5 rounded-xl bg-cyanx-500/20 text-cyanx-400 border border-cyanx-500/40 text-xs font-bold"
+              >
+                + رویداد جدید
+              </button>
+              <button onClick={() => setWizardOpen(true)} className="px-3 py-1.5 rounded-xl bg-gold-500 text-navy-950 font-bold text-xs">
+                ویزارد OCR و تولید هوشمند
+              </button>
+              <button onClick={exportCSV} className="px-3 py-1.5 rounded-xl bg-white/10 text-xs">CSV</button>
+              <button onClick={() => window.print()} className="px-3 py-1.5 rounded-xl bg-white/10 text-xs">چاپ</button>
+            </div>
+          </div>
+
+          {conflicts.length > 0 && (
+            <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/50 text-xs text-rose-200 space-y-1">
+              <div className="font-bold">هشدار: {conflicts.length} تداخل زمانی در این هفته شناسایی شد:</div>
+              {conflicts.map((c, i) => (
+                <div key={i}>{DAYS_FA[c.day]}: «{c.a.title}» ({c.a.start}-{c.a.end}) با «{c.b.title}» ({c.b.start}-{c.b.end})</div>
+              ))}
+            </div>
+          )}
+
+          {viewMode === 'day' && (
+            <div className="flex gap-2 overflow-x-auto">
+              {DAYS_FA.map((d, i) => (
+                <button key={d} onClick={() => setSelectedDay(i)} className={`px-4 py-2 rounded-xl text-xs font-bold ${selectedDay === i ? 'bg-gold-500 text-navy-950' : 'glass text-slate-300'}`}>{d}</button>
+              ))}
+            </div>
+          )}
+
+          <div className={`grid gap-3 ${viewMode === 'week' ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-7' : 'grid-cols-1'}`}>
+            {DAYS_FA.map((dayName, dayIdx) => {
+              if (viewMode === 'day' && dayIdx !== selectedDay) return null;
+              const evs = currentEvents.filter((e) => e.day === dayIdx).sort((a, b) => timeToMins(a.start) - timeToMins(b.start));
+              return (
+                <div
+                  key={dayName}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (!dragId) return;
+                    setCurrentEvents((prev) => prev.map((e) => (e.id === dragId ? { ...e, day: dayIdx } : e)));
+                    setDragId(null);
+                  }}
+                  className="glass rounded-2xl p-3 min-h-[320px] flex flex-col"
+                >
+                  <div className="flex justify-between items-center pb-2 mb-2 border-b border-white/10">
+                    <span className="text-sm font-bold">{dayName}</span>
+                    <button
+                      onClick={() => setEditEv({ id: null, day: dayIdx, start: '19:00', end: '20:30', title: '', type: 'deep_study', subject: '', actualMins: 0, completed: false, notes: '' })}
+                      className="text-cyanx-400 text-sm font-bold px-1.5"
+                    >+</button>
+                  </div>
+                  <div className="space-y-2 flex-1">
+                    {evs.map((ev) => {
+                      const meta = EVENT_TYPES[ev.type] || EVENT_TYPES.deep_study;
+                      return (
+                        <div
+                          key={ev.id}
+                          draggable
+                          onDragStart={() => setDragId(ev.id)}
+                          onClick={() => setEditEv(ev)}
+                          className={`p-2.5 rounded-xl border cursor-pointer text-xs space-y-1.5 ${meta.cls} ${conflictIds.has(ev.id) ? 'ring-2 ring-rose-500' : ''} ${ev.completed ? 'opacity-55' : ''}`}
+                        >
+                          <div className="flex items-start justify-between gap-1">
+                            <span className={`font-bold ${ev.completed ? 'line-through' : ''}`}>{ev.title}</span>
+                            <input
+                              type="checkbox"
+                              checked={ev.completed}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => setCurrentEvents((prev) => prev.map((x) => (x.id === ev.id ? { ...x, completed: !x.completed } : x)))}
+                              className="accent-emerald-500"
+                            />
+                          </div>
+                          <div className="font-mono text-[10px] opacity-85 flex justify-between">
+                            <span>{ev.start} - {ev.end}</span>
+                            <span>{ev.plannedMins}د</span>
+                          </div>
+                          <div className="flex items-center justify-between pt-1 border-t border-white/10 text-[10px]">
+                            <div className="flex gap-1">
+                              <button onClick={(e) => adjustDuration(ev, 15, e)} className="px-1.5 py-0.5 rounded bg-black/25 hover:bg-black/40">+۱۵د</button>
+                              <button onClick={(e) => adjustDuration(ev, -15, e)} className="px-1.5 py-0.5 rounded bg-black/25 hover:bg-black/40">-۱۵د</button>
+                            </div>
+                            <div className="flex gap-1">
+                              {!ev.completed && <button onClick={(e) => sendToBacklog(ev, e)} className="px-1.5 py-0.5 rounded bg-rose-500/30" title="انتقال به عقب‌افتادگی">عقب‌افتاده</button>}
+                              <button onClick={(e) => { e.stopPropagation(); onLaunchFocus({ subject: ev.subject || ev.title, task: ev.title, eventId: ev.id }); }} className="px-1.5 py-0.5 rounded bg-gold-500/30">تمرکز</button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {editEv && (
+            <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+              <div className="glass rounded-2xl max-w-lg w-full p-5 space-y-3 border border-white/15">
+                <h3 className="font-bold text-white">{editEv.id ? 'ویرایش رویداد' : 'رویداد جدید'}</h3>
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <input placeholder="عنوان" value={editEv.title} onChange={(e) => setEditEv({ ...editEv, title: e.target.value })} className="col-span-2 bg-navy-800 rounded-xl px-3 py-2 text-white" />
+                  <select value={editEv.day} onChange={(e) => setEditEv({ ...editEv, day: Number(e.target.value) })} className="bg-navy-800 rounded-xl px-3 py-2 text-white">
+                    {DAYS_FA.map((d, i) => <option key={d} value={i}>{d}</option>)}
+                  </select>
+                  <select value={editEv.type} onChange={(e) => setEditEv({ ...editEv, type: e.target.value })} className="bg-navy-800 rounded-xl px-3 py-2 text-white">
+                    {Object.entries(EVENT_TYPES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                  </select>
+                  <input type="time" value={editEv.start} onChange={(e) => setEditEv({ ...editEv, start: e.target.value })} className="bg-navy-800 rounded-xl px-3 py-2 text-white" />
+                  <input type="time" value={editEv.end} onChange={(e) => setEditEv({ ...editEv, end: e.target.value })} className="bg-navy-800 rounded-xl px-3 py-2 text-white" />
+                  <label className="col-span-2 text-slate-400">زمان واقعی انجام‌شده (دقیقه):
+                    <input type="number" min="0" value={editEv.actualMins || 0} onChange={(e) => setEditEv({ ...editEv, actualMins: Number(e.target.value) })} className="w-24 bg-navy-800 rounded-lg px-2 py-1 mr-2 text-white" />
+                  </label>
+                </div>
+                <div className="flex justify-between pt-2">
+                  {editEv.id ? (
+                    <button onClick={() => setConfirmDlg({ title: 'حذف رویداد', message: 'آیا مطمئن هستید؟', danger: true, onConfirm: () => { setCurrentEvents((p) => p.filter((x) => x.id !== editEv.id)); setEditEv(null); } })} className="px-3 py-2 rounded-xl bg-rose-500/20 text-rose-300 text-xs">حذف</button>
+                  ) : <div />}
+                  <div className="flex gap-2">
+                    <button onClick={() => setEditEv(null)} className="px-4 py-2 rounded-xl bg-white/10 text-xs">انصراف</button>
+                    <button onClick={saveEvent} className="px-4 py-2 rounded-xl bg-gold-500 text-navy-950 font-bold text-xs">ذخیره</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {wizardOpen && (
+            <SmartWizardModal
+              state={state} activePrayers={activePrayers} onClose={() => setWizardOpen(false)}
+              onApply={(newEvents) => { setCurrentEvents((prev) => [...prev, ...newEvents]); showToast(`${newEvents.length} رویداد به برنامه اضافه شد.`); setWizardOpen(false); }}
+              showToast={showToast}
+            />
+          )}
+        </div>
+      );
+    }
+
+    function SmartWizardModal({ state, activePrayers, onClose, onApply, showToast }) {
+      const [step, setStep] = useState(1);
+      const [loading, setLoading] = useState(false);
+      const [dragOver, setDragOver] = useState(false);
+      const [filePreview, setFilePreview] = useState(null);
+      const [fileName, setFileName] = useState('');
+      const [classes, setClasses] = useState([]);
+      const [holidays, setHolidays] = useState([]);
+      const [notesSummary, setNotesSummary] = useState('');
+      const [ocrError, setOcrError] = useState('');
+      const [manual, setManual] = useState({ day: 0, start: '08:00', end: '10:00', title: '', teacher: '', mode: 'حضوری', uncertain: false, uncertainNote: '' });
+      const [proposed, setProposed] = useState([]);
+
+      const processFile = async (file) => {
+        if (!file) return;
+        setOcrError('');
+        setFileName(file.name);
+
+        if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+          const pdfMsg = 'مدل OpenAI Vision مستقیماً تصویر می‌خواند. لطفاً از فایل PDF یک اسکرین‌شات (PNG یا JPG) بگیرید و آپلود کنید.';
+          setOcrError(pdfMsg);
+          showToast(pdfMsg, 'error');
+          return;
+        }
+
+        setLoading(true);
+        try {
+          const resizedDataUrl = await resizeImageToBase64(file, 1600, 0.85);
+          setFilePreview(resizedDataUrl);
+
+          const apiKey = localStorage.getItem(OPENAI_KEY_STORAGE) || '';
+          const model = localStorage.getItem(OPENAI_MODEL_STORAGE) || 'gpt-4o-mini';
+          const endpoint = localStorage.getItem(OPENAI_ENDPOINT_STORAGE) || DEFAULT_OPENAI_ENDPOINT;
+
+          const extractionPrompt = `You are an expert OCR assistant reading Persian RTL weekly class schedules for an Iranian Astronomy Olympiad student.
+Extract all classes accurately, convert Persian digits (۰-۹) to Latin 24-hour HH:MM format (e.g., 08:00, 18:00, 20:30), and return ONLY valid JSON with this exact schema:
+{
+  "classes": [
+    {
+      "day": "شنبه|یکشنبه|دوشنبه|سه‌شنبه|چهارشنبه|پنج‌شنبه|جمعه",
+      "start": "HH:MM",
+      "end": "HH:MM",
+      "title": "نام درس/کلاس",
+      "teacher": "نام استاد یا خالی",
+      "mode": "حضوری|آنلاین|نامشخص",
+      "uncertain": false,
+      "uncertainNote": "توضیح مورد نامشخص"
+    }
+  ],
+  "holidays": ["جمعه"],
+  "notes": "توضیحات کلی استخراج‌شده"
+}
+STRICT ANTI-HALLUCINATION RULES:
+1. NEVER invent or guess unclear times, class names, or teachers.
+2. If any field is blurry, cut off, or ambiguous, leave it empty or "نامشخص", set "uncertain": true, and explain what is unreadable in "uncertainNote".`;
+
+          const messages = [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: extractionPrompt },
+                { type: 'image_url', image_url: { url: resizedDataUrl, detail: 'high' } }
+              ]
+            }
+          ];
+
+          const res = await callOpenAIVision(messages, apiKey, model, endpoint);
+          const rawText = res?.choices?.[0]?.message?.content || '';
+          const cleaned = rawText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+          const parsed = JSON.parse(cleaned);
+
+          const extractedList = Array.isArray(parsed.classes) ? parsed.classes : [];
+          const normalized = extractedList.map((c) => {
+            const dIdx = DAYS_FA.indexOf((c.day || '').trim());
+            return {
+              id: genId('cls'),
+              day: dIdx >= 0 ? dIdx : 0,
+              start: c.start || '',
+              end: c.end || '',
+              title: c.title || 'نامشخص',
+              teacher: c.teacher || '',
+              mode: c.mode || 'نامشخص',
+              uncertain: Boolean(c.uncertain) || dIdx < 0 || !c.start || !c.end,
+              uncertainNote: c.uncertainNote || ''
+            };
+          });
+
+          setClasses((prev) => [...prev, ...normalized]);
+          if (Array.isArray(parsed.holidays)) setHolidays(parsed.holidays);
+          if (parsed.notes) setNotesSummary(parsed.notes);
+          showToast(`${normalized.length} کلاس با مدل ${model} استخراج شد. ردیف‌های زردرنگ را بررسی کنید.`);
+        } catch (err) {
+          const msg = err?.message || 'خطا در پردازش تصویر یا خواندن خروجی JSON از OpenAI.';
+          setOcrError(msg);
+          showToast(msg, 'error');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      const handleUpload = (e) => {
+        const file = e.target.files?.[0];
+        if (file) processFile(file);
+        e.target.value = '';
+      };
+
+      const updateClassRow = (id, patch) => {
+        setClasses((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+      };
+
+      const generateProposal = () => {
+        const out = [];
+        classes.forEach((c) => {
+          out.push({
+            id: genId('ev'), day: c.day, start: c.start, end: c.end,
+            title: `${c.title}${c.teacher ? ` (${c.teacher})` : ''}`,
+            type: c.mode === 'آنلاین' ? 'class_online' : 'class_in_person',
+            subject: c.title, plannedMins: Math.max(30, timeToMins(c.end) - timeToMins(c.start)),
+            actualMins: 0, completed: false, selected: true
+          });
+        });
+
+        const weakTopics = [...state.subjects].sort((a, b) => a.confidence - b.confidence).slice(0, 5);
+        for (let d = 0; d < 7; d++) {
+          const dayClasses = classes.filter((c) => c.day === d);
+          const latestClassEnd = dayClasses.reduce((max, c) => Math.max(max, timeToMins(c.end)), 0);
+          const longClassDay = latestClassEnd >= 19 * 60;
+
+          out.push({
+            id: genId('ev'), day: d, start: activePrayers.dhuhr, end: minsToTime(timeToMins(activePrayers.dhuhr) + 25),
+            title: 'نماز ظهر و عصر', type: 'prayer', subject: '', plannedMins: 25, actualMins: 0, completed: false, selected: true
+          });
+          out.push({
+            id: genId('ev'), day: d, start: state.sleepTarget.bedtime, end: '24:00',
+            title: 'خواب منظم (محافظت ۸-۱۰ ساعت)', type: 'sleep', subject: '', plannedMins: 30, actualMins: 0, completed: false, selected: true
+          });
+
+          const studyStart = longClassDay ? '21:00' : '19:00';
+          const studyEnd = longClassDay ? '22:30' : '20:45';
+          const topic = weakTopics[d % weakTopics.length]?.name || 'نسبیت خاص';
+          out.push({
+            id: genId('ev'), day: d, start: studyStart, end: studyEnd,
+            title: longClassDay ? `مرور سبک و جزوه‌نویسی (${topic})` : `مطالعه عمیق: ${topic}`,
+            type: longClassDay ? 'note_taking' : 'deep_study',
+            subject: topic, plannedMins: timeToMins(studyEnd) - timeToMins(studyStart),
+            actualMins: 0, completed: false, selected: true
+          });
+        }
+        setProposed(out);
+        setStep(2);
+      };
+
+      return (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="glass rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col border border-white/15 overflow-hidden">
+            <div className="p-4 border-b border-white/10 flex justify-between items-center">
+              <h3 className="font-bold text-gold-400">ویزارد هوشمند ورود برنامه هفته (مرحله {step} از ۲)</h3>
+              <button onClick={onClose} className="text-slate-400">✕</button>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1 space-y-4">
+              {step === 1 ? (
+                <>
+                  <OpenAIApiConfigCard showToast={showToast} compact={true} />
+
+                  <div
+                    onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={(e) => { e.preventDefault(); setDragOver(false); processFile(e.dataTransfer.files?.[0]); }}
+                    className={`p-4 rounded-xl border-2 border-dashed text-center space-y-2 transition ${
+                      dragOver ? 'border-gold-400 bg-gold-500/10' : 'border-cyanx-500/40 bg-cyanx-500/5'
+                    }`}
+                  >
+                    <div className="text-sm font-bold">آپلود یا کشیدن و رها کردن عکس برنامه کلاس‌های هفته (JPG, PNG, WEBP)</div>
+                    <p className="text-[11px] text-slate-400">تصویر به‌صورت خودکار برای کاهش هزینه توکن بهینه‌سازی و به OpenAI Vision ارسال می‌شود.</p>
+                    <label className="inline-block px-4 py-2 rounded-xl bg-cyanx-500 hover:bg-cyanx-400 text-navy-950 font-bold text-xs cursor-pointer">
+                      {loading ? 'در حال استخراج با OpenAI Vision...' : 'انتخاب عکس برنامه'}
+                      <input type="file" accept="image/jpeg,image/png,image/webp,.pdf" onChange={handleUpload} className="hidden" disabled={loading} />
+                    </label>
+                    {fileName && <div className="text-[11px] text-slate-300">فایل انتخاب‌شده: {fileName}</div>}
+                    {filePreview && <img src={filePreview} alt="پیش‌نمایش" className="max-h-36 mx-auto rounded-lg mt-2 border border-white/10" />}
+                    {ocrError && <div className="p-2.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs">{ocrError}</div>}
+                  </div>
+
+                  {(holidays.length > 0 || notesSummary) && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                      {holidays.length > 0 && (
+                        <div className="p-2.5 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-emerald-200">
+                          <strong>روزهای تعطیل / خالی:</strong> {holidays.join('، ')}
+                        </div>
+                      )}
+                      {notesSummary && (
+                        <div className="p-2.5 rounded-xl bg-gold-500/10 border border-gold-500/30 text-gold-200">
+                          <strong>یادداشت استخراج‌شده:</strong> {notesSummary}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">
+                    <select value={manual.day} onChange={(e) => setManual({ ...manual, day: Number(e.target.value) })} className="bg-navy-800 rounded-lg px-2 py-1.5">
+                      {DAYS_FA.map((d, i) => <option key={d} value={i}>{d}</option>)}
+                    </select>
+                    <input type="time" value={manual.start} onChange={(e) => setManual({ ...manual, start: e.target.value })} className="bg-navy-800 rounded-lg px-2 py-1.5" />
+                    <input type="time" value={manual.end} onChange={(e) => setManual({ ...manual, end: e.target.value })} className="bg-navy-800 rounded-lg px-2 py-1.5" />
+                    <input placeholder="نام کلاس" value={manual.title} onChange={(e) => setManual({ ...manual, title: e.target.value })} className="bg-navy-800 rounded-lg px-2 py-1.5" />
+                    <select value={manual.mode} onChange={(e) => setManual({ ...manual, mode: e.target.value })} className="bg-navy-800 rounded-lg px-2 py-1.5">
+                      <option>حضوری</option><option>آنلاین</option><option>نامشخص</option>
+                    </select>
+                    <button onClick={() => { if (!manual.title.trim()) return; setClasses([...classes, { ...manual, id: genId('cls') }]); setManual({ ...manual, title: '' }); }} className="bg-gold-500 text-navy-950 font-bold rounded-lg">افزودن دستی</button>
+                  </div>
+
+                  {classes.length > 0 && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-right">
+                        <thead className="text-slate-400 border-b border-white/10">
+                          <tr><th className="p-2">روز</th><th className="p-2">شروع</th><th className="p-2">پایان</th><th className="p-2">نام کلاس</th><th className="p-2">استاد</th><th className="p-2">نوع</th><th className="p-2">حذف</th></tr>
+                        </thead>
+                        <tbody>
+                          {classes.map((c) => (
+                            <tr key={c.id} className={`border-b border-white/5 ${c.uncertain ? 'bg-gold-500/15' : ''}`}>
+                              <td className="p-1.5">
+                                <select value={c.day} onChange={(e) => updateClassRow(c.id, { day: Number(e.target.value), uncertain: false })} className="bg-navy-800 rounded px-1.5 py-1">
+                                  {DAYS_FA.map((d, i) => <option key={d} value={i}>{d}</option>)}
+                                </select>
+                              </td>
+                              <td className="p-1.5"><input type="time" value={c.start} onChange={(e) => updateClassRow(c.id, { start: e.target.value, uncertain: false })} className="bg-navy-800 rounded px-1.5 py-1 font-mono" /></td>
+                              <td className="p-1.5"><input type="time" value={c.end} onChange={(e) => updateClassRow(c.id, { end: e.target.value, uncertain: false })} className="bg-navy-800 rounded px-1.5 py-1 font-mono" /></td>
+                              <td className="p-1.5">
+                                <input value={c.title} onChange={(e) => updateClassRow(c.id, { title: e.target.value, uncertain: false })} className="bg-navy-800 rounded px-2 py-1 w-full font-bold" />
+                                {c.uncertain && <div className="text-[10px] text-gold-400 mt-0.5">⚠ نیاز به بررسی: {c.uncertainNote || 'اطلاعات ناقص'}</div>}
+                              </td>
+                              <td className="p-1.5"><input value={c.teacher || ''} onChange={(e) => updateClassRow(c.id, { teacher: e.target.value })} className="bg-navy-800 rounded px-2 py-1 w-24" /></td>
+                              <td className="p-1.5">
+                                <select value={c.mode} onChange={(e) => updateClassRow(c.id, { mode: e.target.value })} className="bg-navy-800 rounded px-1.5 py-1">
+                                  <option>حضوری</option><option>آنلاین</option><option>نامشخص</option>
+                                </select>
+                              </td>
+                              <td className="p-1.5"><button onClick={() => setClasses(classes.filter((x) => x.id !== c.id))} className="text-rose-400 px-2">×</button></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-2">
+                  <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-200">
+                    برنامه پیشنهادی با رعایت خواب ۸ تا ۱۰ ساعته، بلوک‌های ۹۰ تا ۱۲۰ دقیقه‌ای و اولویت مباحث نیازمند تقویت تولید شد. موارد دلخواه را برای ثبت نهایی تأیید کنید:
+                  </div>
+                  {proposed.map((p) => (
+                    <label key={p.id} className="flex justify-between items-center p-2.5 rounded-xl bg-navy-800/80 text-xs cursor-pointer">
+                      <span className="flex items-center gap-2">
+                        <input type="checkbox" checked={p.selected} onChange={() => setProposed(proposed.map((x) => (x.id === p.id ? { ...x, selected: !x.selected } : x)))} className="accent-gold-500" />
+                        <strong>{DAYS_FA[p.day]}</strong> — {p.title}
+                      </span>
+                      <span className="font-mono text-cyanx-400">{p.start} - {p.end}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="p-4 border-t border-white/10 flex justify-between">
+              <button onClick={step === 2 ? () => setStep(1) : onClose} className="px-4 py-2 rounded-xl bg-white/10 text-xs">{step === 2 ? 'بازگشت' : 'بستن'}</button>
+              {step === 1 ? (
+                <button onClick={generateProposal} className="px-5 py-2 rounded-xl bg-gold-500 text-navy-950 font-bold text-xs">تولید برنامه پیشنهادی</button>
+              ) : (
+                <button onClick={() => onApply(proposed.filter((x) => x.selected).map(({ selected, ...r }) => r))} className="px-5 py-2 rounded-xl bg-emerald-500 text-navy-950 font-bold text-xs">تأیید و ثبت در تقویم</button>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function TasksView({ state, setState, showToast, setConfirmDlg, onLaunchFocus }) {
+      const [form, setForm] = useState({ title: '', subject: state.subjects[0]?.name || '', description: '', deadline: '', estHours: 3, difficulty: 'متوسط', priority: 'بالا' });
+
+      const addTask = (e) => {
+        e.preventDefault();
+        if (!form.title.trim()) return showToast('عنوان تکلیف را وارد کنید.', 'error');
+        const newTask = {
+          id: genId('tsk'), ...form, announcedDate: formatJalaliShort(), status: 'شروع‌نشده',
+          stages: [
+            { id: 's1', label: '۱. درک صورت مسئله', weight: 15, done: false },
+            { id: 's2', label: '۲. کار اولیه', weight: 15, done: false },
+            { id: 's3', label: '۳. پیشبرد اصلی', weight: 40, done: false },
+            { id: 's4', label: '۴. بازبینی نهایی', weight: 20, done: false },
+            { id: 's5', label: '۵. تحویل', weight: 10, done: false }
+          ]
+        };
+        setState((prev) => ({ ...prev, tasks: [newTask, ...prev.tasks] }));
+        setForm({ ...form, title: '', description: '' });
+        showToast('تکلیف با تقسیم‌بندی ۵ مرحله‌ای ثبت شد.');
+      };
+
+      const toggleStage = (tid, sid) => {
+        setState((prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((t) => {
+            if (t.id !== tid) return t;
+            const stages = t.stages.map((s) => (s.id === sid ? { ...s, done: !s.done } : s));
+            const pct = stages.reduce((a, b) => a + (b.done ? b.weight : 0), 0);
+            const status = pct === 100 ? 'تحویل‌شده' : pct > 0 ? 'در حال انجام' : 'شروع‌نشده';
+            return { ...t, stages, status };
+          })
+        }));
+      };
+
+      return (
+        <div className="space-y-5">
+          <h2 className="text-lg font-extrabold text-gold-400">تکالیف و پروژه‌ها (مدل ۵ مرحله‌ای)</h2>
+          <form onSubmit={addTask} className="glass rounded-2xl p-4 grid grid-cols-1 md:grid-cols-6 gap-2.5 text-xs">
+            <input placeholder="عنوان تکلیف" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="md:col-span-2 bg-navy-800 rounded-xl px-3 py-2 text-white" />
+            <select value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} className="bg-navy-800 rounded-xl px-3 py-2 text-white">
+              {state.subjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+            </select>
+            <input type="date" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} className="bg-navy-800 rounded-xl px-3 py-2 text-white" />
+            <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })} className="bg-navy-800 rounded-xl px-3 py-2 text-white">
+              <option>بالا</option><option>متوسط</option><option>پایین</option>
+            </select>
+            <button className="bg-gold-500 text-navy-950 font-bold rounded-xl py-2">ثبت تکلیف</button>
+          </form>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {state.tasks.map((t) => {
+              const pct = t.stages.reduce((a, b) => a + (b.done ? b.weight : 0), 0);
+              return (
+                <div key={t.id} className="glass rounded-2xl p-4 space-y-3">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <span className="text-[11px] text-cyanx-400">{t.subject} • ددلاین: {t.deadline || 'نامشخص'}</span>
+                      <h3 className="font-bold text-white">{t.title}</h3>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button onClick={() => onLaunchFocus({ subject: t.subject, task: t.title })} className="px-2 py-1 rounded bg-gold-500/20 text-gold-400 text-[11px]">تمرکز</button>
+                      <button onClick={() => setConfirmDlg({ title: 'حذف تکلیف', message: 'آیا مطمئن هستید؟', danger: true, onConfirm: () => setState((p) => ({ ...p, tasks: p.tasks.filter((x) => x.id !== t.id) })) })} className="text-rose-400 text-xs">حذف</button>
+                    </div>
+                  </div>
+                  <div className="w-full h-2 bg-navy-800 rounded-full overflow-hidden">
+                    <div className="h-full bg-cyanx-400 transition-all" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="space-y-1.5">
+                    {t.stages.map((s) => (
+                      <label key={s.id} className="flex items-center justify-between bg-navy-800/70 rounded-lg px-3 py-1.5 text-xs cursor-pointer">
+                        <span className="flex items-center gap-2">
+                          <input type="checkbox" checked={s.done} onChange={() => toggleStage(t.id, s.id)} className="accent-gold-500" />
+                          <span className={s.done ? 'line-through text-slate-500' : ''}>{s.label}</span>
+                        </span>
+                        <span className="text-[10px] text-slate-400">{s.weight}٪</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    function FocusModeView({ state, setState, initialTarget, showToast }) {
+      const [subject, setSubject] = useState(initialTarget?.subject || state.subjects[0]?.name || '');
+      const [taskName, setTaskName] = useState(initialTarget?.task || '');
+      const [objective, setObjective] = useState('');
+      const [plannedMins, setPlannedMins] = useState(90);
+      const [elapsedSecs, setElapsedSecs] = useState(0);
+      const [running, setRunning] = useState(false);
+      const [notes, setNotes] = useState('');
+      const [finishModal, setFinishModal] = useState(false);
+      const [summary, setSummary] = useState({ problems: 0, understood: '', difficulties: '', concentration: 4 });
+
+      useEffect(() => {
+        if (!running) return;
+        const id = setInterval(() => setElapsedSecs((s) => s + 1), 1000);
+        return () => clearInterval(id);
+      }, [running]);
+
+      const remSecs = Math.max(0, plannedMins * 60 - elapsedSecs);
+      const fmtSec = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+
+      const saveSession = () => {
+        const actualMins = Math.max(1, Math.round(elapsedSecs / 60));
+        const session = {
+          id: genId('foc'), date: getTodayISO(), subject, taskName, plannedMins, actualMins,
+          problems: Number(summary.problems) || 0, understood: summary.understood,
+          difficulties: summary.difficulties, concentration: summary.concentration, notes
+        };
+        setState((prev) => ({
+          ...prev,
+          focusSessions: [session, ...prev.focusSessions],
+          subjects: prev.subjects.map((sub) =>
+            sub.name === subject
+              ? { ...sub, studyHours: Number((sub.studyHours + actualMins / 60).toFixed(2)), problems: sub.problems + session.problems, lastReview: formatJalaliShort() }
+              : sub
+          )
+        }));
+        setFinishModal(false);
+        setRunning(false);
+        setElapsedSecs(0);
+        showToast(`جلسه تمرکز (${actualMins} دقیقه) ثبت و با پیشرفت علمی همگام شد.`);
+      };
+
+      return (
+        <div className="max-w-3xl mx-auto space-y-5">
+          <div className="glass rounded-2xl p-6 text-center space-y-4">
+            <h2 className="text-xl font-extrabold text-gold-400">حالت تمرکز عمیق (Deep Focus Mode)</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <select value={subject} onChange={(e) => setSubject(e.target.value)} className="bg-navy-800 rounded-xl px-3 py-2 text-white">
+                {state.subjects.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
+              </select>
+              <input placeholder="عنوان کار / تمرین" value={taskName} onChange={(e) => setTaskName(e.target.value)} className="bg-navy-800 rounded-xl px-3 py-2 text-white" />
+              <input placeholder="هدف این جلسه..." value={objective} onChange={(e) => setObjective(e.target.value)} className="bg-navy-800 rounded-xl px-3 py-2 text-white" />
+            </div>
+
+            <div className="flex justify-center gap-2 text-xs">
+              {[90, 105, 120].map((m) => (
+                <button key={m} onClick={() => setPlannedMins(m)} className={`px-3 py-1.5 rounded-lg ${plannedMins === m ? 'bg-cyanx-500 text-navy-950 font-bold' : 'bg-white/10'}`}>{m} دقیقه</button>
+              ))}
+            </div>
+
+            <div className="py-4">
+              <div className="text-5xl font-mono font-extrabold text-white">{fmtSec(remSecs)}</div>
+              <div className="text-xs text-slate-400 mt-1">زمان سپری‌شده: {fmtSec(elapsedSecs)}</div>
+            </div>
+
+            <div className="flex justify-center gap-3">
+              <button onClick={() => setRunning(!running)} className="px-6 py-2.5 rounded-xl bg-gold-500 text-navy-950 font-bold text-sm">
+                {running ? 'توقف موقت' : 'شروع / ادامه'}
+              </button>
+              <button onClick={() => { setRunning(false); setFinishModal(true); }} className="px-6 py-2.5 rounded-xl bg-emerald-500 text-navy-950 font-bold text-sm">
+                پایان و ثبت گزارش
+              </button>
+            </div>
+
+            <textarea rows={3} placeholder="یادداشت‌های حین مطالعه..." value={notes} onChange={(e) => setNotes(e.target.value)} className="w-full bg-navy-800 rounded-xl p-3 text-xs text-white" />
+          </div>
+
+          {finishModal && (
+            <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+              <div className="glass rounded-2xl max-w-md w-full p-5 space-y-3 border border-white/15 text-xs">
+                <h3 className="text-base font-bold text-gold-400">ثبت نتیجه جلسه تمرکز</h3>
+                <label className="block">تعداد مسائل حل‌شده:
+                  <input type="number" min="0" value={summary.problems} onChange={(e) => setSummary({ ...summary, problems: e.target.value })} className="w-full mt-1 bg-navy-800 rounded-lg px-3 py-2 text-white" />
+                </label>
+                <input placeholder="مفاهیم درک‌شده..." value={summary.understood} onChange={(e) => setSummary({ ...summary, understood: e.target.value })} className="w-full bg-navy-800 rounded-lg px-3 py-2 text-white" />
+                <input placeholder="ابهامات و چالش‌های باقی‌مانده..." value={summary.difficulties} onChange={(e) => setSummary({ ...summary, difficulties: e.target.value })} className="w-full bg-navy-800 rounded-lg px-3 py-2 text-white" />
+                <label className="block">میزان تمرکز (۱ تا ۵): <strong>{summary.concentration}</strong>
+                  <input type="range" min="1" max="5" value={summary.concentration} onChange={(e) => setSummary({ ...summary, concentration: Number(e.target.value) })} className="w-full accent-gold-500" />
+                </label>
+                <div className="flex justify-end gap-2 pt-2">
+                  <button onClick={() => setFinishModal(false)} className="px-4 py-2 rounded-xl bg-white/10">انصراف</button>
+                  <button onClick={saveSession} className="px-4 py-2 rounded-xl bg-emerald-500 text-navy-950 font-bold">ذخیره و همگام‌سازی</button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function BacklogView({ state, setState, currentEvents, setCurrentEvents, showToast }) {
+      const totalBacklogHours = (state.backlog.reduce((a, b) => a + (b.estMins || 60), 0) / 60).toFixed(1);
+      const overloaded = Number(totalBacklogHours) > 6;
+
+      const smartReschedule = (item) => {
+        let bestDay = 0, minCount = 999;
+        for (let d = 0; d < 7; d++) {
+          const count = currentEvents.filter((e) => e.day === d).length;
+          if (count < minCount) { minCount = count; bestDay = d; }
+        }
+        setCurrentEvents((prev) => [
+          ...prev,
+          { id: genId('ev'), day: bestDay, start: '19:00', end: minsToTime(19 * 60 + (item.estMins || 90)), title: `[جبرانی] ${item.title}`, type: 'deep_study', subject: item.subject, plannedMins: item.estMins || 90, actualMins: 0, completed: false, notes: '' }
+        ]);
+        setState((prev) => ({ ...prev, backlog: prev.backlog.filter((b) => b.id !== item.id) }));
+        showToast(`به خلوت‌ترین روز هفته (${DAYS_FA[bestDay]}) بدون فشار بر خواب منتقل شد.`);
+      };
+
+      return (
+        <div className="space-y-4">
+          <h2 className="text-lg font-extrabold text-gold-400">مدیریت عقب‌افتادگی (Backlog Manager)</h2>
+          {overloaded && (
+            <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-500/50 text-xs text-rose-200">
+              هشدار ظرفیت: حجم کارهای عقب‌افتاده ({totalBacklogHours} ساعت) از ظرفیت جبرانی امن بیشتر است. به‌جای کاهش خواب، موارد کم‌اولویت را حذف یا تقسیم کنید.
+            </div>
+          )}
+          {state.backlog.length === 0 ? (
+            <div className="glass rounded-2xl p-10 text-center text-sm text-slate-400">صف عقب‌افتادگی خالی است.</div>
+          ) : (
+            <div className="space-y-2.5">
+              {state.backlog.map((item) => (
+                <div key={item.id} className="glass rounded-xl p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                  <div>
+                    <div className="font-bold text-white text-sm">{item.title}</div>
+                    <div className="text-xs text-slate-400">زمان تخمینی: {item.estMins} دقیقه • ثبت‌شده در {item.createdAt}</div>
+                  </div>
+                  <div className="flex gap-2 text-xs">
+                    <button onClick={() => smartReschedule(item)} className="px-3 py-1.5 rounded-lg bg-cyanx-500/20 text-cyanx-400 font-bold">زمان‌بندی هوشمند</button>
+                    <button onClick={() => setState((p) => ({ ...p, backlog: p.backlog.filter((x) => x.id !== item.id) }))} className="px-3 py-1.5 rounded-lg bg-rose-500/20 text-rose-300">حذف</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function RoutineView({ state, setState, activePrayers, showToast }) {
+      const [bedtime, setBedtime] = useState('23:30');
+      const [wake, setWake] = useState('07:30');
+      const [newAct, setNewAct] = useState({ title: '', plannedTime: '18:00', duration: 30 });
+
+      const moveRoutine = (idx, dir) => {
+        const target = idx + dir;
+        if (target < 0 || target >= state.routine.length) return;
+        const copy = [...state.routine];
+        [copy[idx], copy[target]] = [copy[target], copy[idx]];
+        setState((p) => ({ ...p, routine: copy }));
+      };
+
+      const detectLocation = () => {
+        if (!navigator.geolocation) return showToast('مرورگر از موقعیت مکانی پشتیبانی نمی‌کند.', 'error');
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            setState((p) => ({
+              ...p,
+              prayerSettings: { ...p.prayerSettings, mode: 'auto', city: 'موقعیت فعلی', lat: pos.coords.latitude, lng: pos.coords.longitude }
+            }));
+            showToast('موقعیت مکانی برای محاسبه دقیق اوقات شرعی ثبت شد.');
+          },
+          () => showToast('دسترسی به موقعیت مکانی رد شد؛ می‌توانید شهر را دستی انتخاب کنید.', 'error')
+        );
+      };
+
+      const logSleep = () => {
+        let s = timeToMins(bedtime), e = timeToMins(wake);
+        if (e <= s) e += 1440;
+        const hours = Number(((e - s) / 60).toFixed(1));
+        setState((p) => ({ ...p, sleepLogs: [...p.sleepLogs, { date: formatJalaliShort(), bedtime, wake, hours }] }));
+        showToast(`خواب ${hours} ساعته ثبت شد.`);
+      };
+
+      return (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="lg:col-span-2 space-y-4">
+            <div className="glass rounded-2xl p-4 flex flex-wrap justify-between items-center gap-2">
+              <h2 className="text-lg font-extrabold text-gold-400">مدیریت کامل زندگی روزمره و روتین</h2>
+              <div className="flex gap-2 text-xs">
+                <input placeholder="فعالیت جدید..." value={newAct.title} onChange={(e) => setNewAct({ ...newAct, title: e.target.value })} className="bg-navy-800 rounded-lg px-2.5 py-1.5 text-white" />
+                <input type="time" value={newAct.plannedTime} onChange={(e) => setNewAct({ ...newAct, plannedTime: e.target.value })} className="bg-navy-800 rounded-lg px-2 py-1.5 text-white" />
+                <button onClick={() => { if (!newAct.title.trim()) return; setState((p) => ({ ...p, routine: [...p.routine, { id: genId('r'), group: 'سفارشی', ...newAct, actualTime: '', done: false, notes: '' }] })); setNewAct({ ...newAct, title: '' }); }} className="px-3 py-1.5 rounded-lg bg-gold-500 text-navy-950 font-bold">افزودن</button>
+              </div>
+            </div>
+            <div className="space-y-2">
+              {state.routine.map((r, i) => (
+                <div key={r.id} className="glass rounded-xl p-3 flex items-center justify-between gap-2 text-xs">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input type="checkbox" checked={r.done} onChange={() => setState((p) => ({ ...p, routine: p.routine.map((x) => (x.id === r.id ? { ...x, done: !x.done, actualTime: !x.done ? new Date().toTimeString().slice(0, 5) : '' } : x)) }))} className="accent-emerald-500 w-4 h-4" />
+                    <div>
+                      <div className={`font-semibold ${r.done ? 'line-through text-slate-500' : 'text-white'}`}>{r.title}</div>
+                      <div className="text-[10px] text-slate-400">برنامه: {r.plannedTime} {r.actualTime && `• واقعی: ${r.actualTime}`}</div>
+                    </div>
+                  </label>
+                  <div className="flex gap-1">
+                    <button onClick={() => moveRoutine(i, -1)} className="px-1.5 py-1 bg-white/5 rounded">↑</button>
+                    <button onClick={() => moveRoutine(i, 1)} className="px-1.5 py-1 bg-white/5 rounded">↓</button>
+                    <button onClick={() => setState((p) => ({ ...p, routine: p.routine.filter((x) => x.id !== r.id) }))} className="px-1.5 py-1 text-rose-400">×</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="glass rounded-2xl p-4 space-y-3 text-xs">
+              <div className="flex justify-between items-center">
+                <h3 className="font-bold text-violet-300">اوقات شرعی دقیق</h3>
+                <button onClick={detectLocation} className="px-2 py-1 rounded bg-violet-500/20 text-violet-200 text-[11px]">مکان فعلی</button>
+              </div>
+              <div className="flex gap-2">
+                <button onClick={() => setState((p) => ({ ...p, prayerSettings: { ...p.prayerSettings, mode: 'auto' } }))} className={`flex-1 py-1.5 rounded-lg ${state.prayerSettings.mode === 'auto' ? 'bg-violet-500 text-white font-bold' : 'bg-navy-800'}`}>محاسبه نجومی</button>
+                <button onClick={() => setState((p) => ({ ...p, prayerSettings: { ...p.prayerSettings, mode: 'manual' } }))} className={`flex-1 py-1.5 rounded-lg ${state.prayerSettings.mode === 'manual' ? 'bg-violet-500 text-white font-bold' : 'bg-navy-800'}`}>ورود دستی</button>
+              </div>
+              {state.prayerSettings.mode === 'auto' ? (
+                <>
+                  <select value={state.prayerSettings.city} onChange={(e) => { const c = IRAN_CITIES.find((x) => x.name === e.target.value); if (c) setState((p) => ({ ...p, prayerSettings: { ...p.prayerSettings, city: c.name, lat: c.lat, lng: c.lng, tz: c.tz } })); }} className="w-full bg-navy-800 rounded-lg px-2.5 py-2 text-white">
+                    {IRAN_CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                  </select>
+                  <select value={state.prayerSettings.method} onChange={(e) => setState((p) => ({ ...p, prayerSettings: { ...p.prayerSettings, method: e.target.value } }))} className="w-full bg-navy-800 rounded-lg px-2.5 py-2 text-white">
+                    {Object.entries(PRAYER_METHODS).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}
+                  </select>
+                </>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  {[['fajr', 'صبح'], ['dhuhr', 'ظهر'], ['asr', 'عصر'], ['maghrib', 'مغرب'], ['isha', 'عشا']].map(([k, l]) => (
+                    <label key={k}>{l}<input type="time" value={state.prayerSettings.manualTimes[k]} onChange={(e) => setState((p) => ({ ...p, prayerSettings: { ...p.prayerSettings, manualTimes: { ...p.prayerSettings.manualTimes, [k]: e.target.value } } }))} className="w-full bg-navy-800 rounded px-2 py-1 text-white" /></label>
+                  ))}
+                </div>
+              )}
+              <div className="grid grid-cols-5 gap-1 text-center pt-1">
+                {[['fajr', 'صبح'], ['dhuhr', 'ظهر'], ['asr', 'عصر'], ['maghrib', 'مغرب'], ['isha', 'عشا']].map(([k, l]) => (
+                  <div key={k} className="bg-navy-800 rounded p-1.5"><div className="text-[10px] text-slate-400">{l}</div><div className="font-mono font-bold text-violet-200">{activePrayers[k]}</div></div>
+                ))}
+              </div>
+            </div>
+
+            <div className="glass rounded-2xl p-4 space-y-3 text-xs">
+              <h3 className="font-bold text-indigo-300">مدیریت خواب (هدف ۸ تا ۱۰ ساعت)</h3>
+              <div className="grid grid-cols-2 gap-2">
+                <label>خواب<input type="time" value={bedtime} onChange={(e) => setBedtime(e.target.value)} className="w-full bg-navy-800 rounded px-2 py-1.5 text-white" /></label>
+                <label>بیداری<input type="time" value={wake} onChange={(e) => setWake(e.target.value)} className="w-full bg-navy-800 rounded px-2 py-1.5 text-white" /></label>
+              </div>
+              <button onClick={logSleep} className="w-full py-2 rounded-xl bg-indigo-500 text-white font-bold">ثبت خواب امروز</button>
+              {state.sleepLogs.slice(-5).reverse().map((s, i) => (
+                <div key={i} className="flex justify-between bg-navy-800 rounded-lg px-3 py-1.5">
+                  <span>{s.date}</span>
+                  <span className={s.hours < 8 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>{s.hours} ساعت</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function AcademicProgressView({ state, setState }) {
+      const [pillar, setPillar] = useState('همه');
+      const updateSub = (id, patch) => setState((p) => ({ ...p, subjects: p.subjects.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
+
+      const pillarConfidence = (pil) => {
+        const list = state.subjects.filter((s) => s.pillar === pil);
+        return list.length ? Math.round((list.reduce((a, b) => a + b.confidence, 0) / (list.length * 5)) * 100) : 0;
+      };
+
+      return (
+        <div className="space-y-5">
+          <div className="flex flex-wrap justify-between items-center gap-3">
+            <div>
+              <h2 className="text-lg font-extrabold text-gold-400">موتور پیشرفت علمی (۳۲ مبحث)</h2>
+              <p className="text-xs text-slate-400">مدل شفاف: ساعات مطالعه جدا از سطح تسلط واقعی (تنظیم دستی) ثبت می‌شود</p>
+            </div>
+            <div className="flex gap-1.5 text-xs">
+              {['همه', 'تئوری', 'تحلیل داده', 'رصد'].map((p) => (
+                <button key={p} onClick={() => setPillar(p)} className={`px-3 py-1.5 rounded-xl ${pillar === p ? 'bg-cyanx-500 text-navy-950 font-bold' : 'glass text-slate-300'}`}>{p}</button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {['تئوری', 'تحلیل داده', 'رصد'].map((pil) => {
+              const pct = pillarConfidence(pil);
+              return (
+                <div key={pil} className="glass rounded-2xl p-4 space-y-2">
+                  <div className="flex justify-between text-xs font-bold"><span>{pil}</span><span className="text-gold-400">{pct}٪ اطمینان</span></div>
+                  <div className="w-full h-2 bg-navy-800 rounded-full overflow-hidden"><div className="h-full bg-gold-400" style={{ width: `${pct}%` }} /></div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {state.subjects.filter((s) => pillar === 'همه' || s.pillar === pillar).map((s) => (
+              <div key={s.id} className="glass rounded-2xl p-4 space-y-2.5 text-xs">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-cyanx-500/20 text-cyanx-400">{s.pillar}</span>
+                    <h3 className="text-sm font-bold text-white mt-1">{s.name}</h3>
+                    <div className="text-[11px] text-slate-400">سطح اولیه: {s.initialLevel}</div>
+                  </div>
+                  <select value={s.currentLevel} onChange={(e) => updateSub(s.id, { currentLevel: e.target.value })} className="bg-navy-800 rounded-lg px-2 py-1 text-gold-400">
+                    {LEVELS.map((l) => <option key={l} value={l}>{l}</option>)}
+                  </select>
+                </div>
+                <div className="grid grid-cols-3 gap-2 bg-navy-800/60 p-2 rounded-xl text-center">
+                  <div><div className="text-[10px] text-slate-400">ساعت مطالعه</div><div className="font-bold text-cyanx-400">{s.studyHours}</div></div>
+                  <div><div className="text-[10px] text-slate-400">مسائل حل‌شده</div><div className="font-bold text-gold-400">{s.problems}</div></div>
+                  <div><div className="text-[10px] text-slate-400">اطمینان (۱-۵)</div><div className="font-bold text-emerald-400">{s.confidence}/5</div></div>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <input type="range" min="1" max="5" value={s.confidence} onChange={(e) => updateSub(s.id, { confidence: Number(e.target.value) })} className="flex-1 accent-gold-500" />
+                  <button onClick={() => updateSub(s.id, { problems: s.problems + 5, lastReview: formatJalaliShort() })} className="px-2.5 py-1 rounded bg-gold-500/20 text-gold-400 font-bold">+۵ مسئله</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function ExamAnalyticsView({ state, setState }) {
+      const updateEx = (id, patch) => setState((p) => ({ ...p, exams: p.exams.map((e) => (e.id === id ? { ...e, ...patch } : e)) }));
+      const graded = state.exams.filter((e) => e.score !== '' && e.score !== null);
+      const evalWeight = graded.reduce((a, b) => a + Number(b.weight || 0), 0);
+      const earnedWeighted = graded.reduce((a, b) => a + (Number(b.score) / Number(b.maxScore || 100)) * Number(b.weight || 0), 0);
+
+      return (
+        <div className="space-y-5">
+          <div className="flex justify-between items-center">
+            <div>
+              <h2 className="text-lg font-extrabold text-gold-400">تحلیل آزمون‌ها</h2>
+              <p className="text-xs text-slate-400">تفکیک دقیق درصد خام آزمون از سهم وزنی در نمره نهایی (بدون تخمین رتبه از داده‌های ناقص)</p>
+            </div>
+            <button onClick={() => setState((p) => ({ ...p, exams: [...p.exams, { id: genId('ex'), name: 'آزمون جدید', pillar: 'تئوری', weight: 0, date: formatJalaliShort(), score: '', maxScore: 100, mistakes: '', weakTopics: '' }] }))} className="px-3 py-2 rounded-xl bg-gold-500 text-navy-950 font-bold text-xs">+ آزمون جدید</button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="glass rounded-2xl p-4"><div className="text-xs text-slate-400">سهم وزنی کسب‌شده</div><div className="text-2xl font-extrabold text-gold-400 mt-1">{earnedWeighted.toFixed(2)} <span className="text-xs font-normal text-slate-400">از {evalWeight}٪ ارزیابی‌شده</span></div></div>
+            <div className="glass rounded-2xl p-4"><div className="text-xs text-slate-400">آزمون‌های ثبت‌شده</div><div className="text-2xl font-extrabold text-cyanx-400 mt-1">{graded.length} / {state.exams.length}</div></div>
+            <div className="glass rounded-2xl p-4"><div className="text-xs text-slate-400">مجموع وزن تعریف‌شده</div><div className="text-2xl font-extrabold text-emerald-400 mt-1">{state.exams.reduce((a, b) => a + Number(b.weight || 0), 0)}٪</div></div>
+          </div>
+
+          <div className="glass rounded-2xl overflow-x-auto">
+            <table className="w-full text-xs text-right">
+              <thead className="bg-navy-800 text-slate-300">
+                <tr><th className="p-3">آزمون</th><th className="p-3">بخش</th><th className="p-3">وزن (٪)</th><th className="p-3">نمره خام (٪)</th><th className="p-3">سهم وزنی</th><th className="p-3">تحلیل اشتباهات</th></tr>
+              </thead>
+              <tbody>
+                {state.exams.map((ex) => {
+                  const contrib = ex.score !== '' ? ((Number(ex.score) / 100) * Number(ex.weight)).toFixed(2) : '—';
+                  return (
+                    <tr key={ex.id} className="border-t border-white/5">
+                      <td className="p-3 font-bold">{ex.name}</td>
+                      <td className="p-3 text-cyanx-400">{ex.pillar}</td>
+                      <td className="p-3"><input type="number" value={ex.weight} onChange={(e) => updateEx(ex.id, { weight: Number(e.target.value) })} className="w-14 bg-navy-800 rounded px-2 py-1" /></td>
+                      <td className="p-3"><input type="number" placeholder="—" value={ex.score} onChange={(e) => updateEx(ex.id, { score: e.target.value })} className="w-16 bg-navy-800 rounded px-2 py-1" /></td>
+                      <td className="p-3 font-bold text-gold-400">{contrib}</td>
+                      <td className="p-3"><input placeholder="علت اشتباهات..." value={ex.mistakes} onChange={(e) => updateEx(ex.id, { mistakes: e.target.value })} className="w-full bg-navy-800 rounded px-2 py-1" /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
+    function ObservatoryView({ state, setState, showToast }) {
+      const [form, setForm] = useState({ date: formatJalaliShort(), duration: 3, weather: '', objects: '', instruments: '', skills: '', mistakes: '', lessons: '', attachmentName: '' });
+
+      const addNight = (e) => {
+        e.preventDefault();
+        setState((p) => ({ ...p, obsNights: [{ id: genId('on'), ...form }, ...p.obsNights] }));
+        setForm({ ...form, weather: '', objects: '', mistakes: '', lessons: '', attachmentName: '' });
+        showToast('گزارش شب رصد عملی ثبت شد.');
+      };
+
+      return (
+        <div className="space-y-5">
+          <h2 className="text-lg font-extrabold text-gold-400">رصدخانه پیشرفته (۱۰ بخش مهارتی + ثبت شب‌های رصد)</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {state.obsSections.map((sec) => (
+              <div key={sec.id} className="glass rounded-xl p-3 space-y-2 text-xs">
+                <div className="font-bold text-white">{sec.name}</div>
+                <div className="flex justify-between text-slate-400"><span>تمرین‌ها: {sec.practices}</span><span className="text-gold-400">{sec.confidence}/5</span></div>
+                <button onClick={() => setState((p) => ({ ...p, obsSections: p.obsSections.map((x) => (x.id === sec.id ? { ...x, practices: x.practices + 1 } : x)) }))} className="w-full py-1 rounded bg-emerald-500/20 text-emerald-300 font-bold">+۱ تمرین</button>
+              </div>
+            ))}
+          </div>
+
+          <form onSubmit={addNight} className="glass rounded-2xl p-4 space-y-3 text-xs">
+            <h3 className="font-bold text-cyanx-400">ثبت جلسه شب رصد عملی (~۲ شب در ماه)</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+              <input placeholder="تاریخ شمسی" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className="bg-navy-800 rounded-lg px-3 py-2 text-white" />
+              <input type="number" placeholder="مدت (ساعت)" value={form.duration} onChange={(e) => setForm({ ...form, duration: Number(e.target.value) })} className="bg-navy-800 rounded-lg px-3 py-2 text-white" />
+              <input placeholder="شرایط جوی و دیدنجومی" value={form.weather} onChange={(e) => setForm({ ...form, weather: e.target.value })} className="bg-navy-800 rounded-lg px-3 py-2 text-white" />
+              <input placeholder="ابزارها (تلسکوپ، چشمی...)" value={form.instruments} onChange={(e) => setForm({ ...form, instruments: e.target.value })} className="bg-navy-800 rounded-lg px-3 py-2 text-white" />
+              <input placeholder="اجرام رصدشده" value={form.objects} onChange={(e) => setForm({ ...form, objects: e.target.value })} className="sm:col-span-2 bg-navy-800 rounded-lg px-3 py-2 text-white" />
+              <input placeholder="اشتباهات و درس‌آموخته‌ها" value={form.lessons} onChange={(e) => setForm({ ...form, lessons: e.target.value })} className="sm:col-span-2 bg-navy-800 rounded-lg px-3 py-2 text-white" />
+            </div>
+            <button className="px-5 py-2 rounded-xl bg-cyanx-500 text-navy-950 font-bold">ثبت شب رصد</button>
+          </form>
+
+          <div className="space-y-2">
+            {state.obsNights.map((n) => (
+              <div key={n.id} className="glass rounded-xl p-4 text-xs space-y-1">
+                <div className="flex justify-between font-bold"><span className="text-gold-400">{n.date} ({n.duration} ساعت)</span><span className="text-slate-400">{n.weather}</span></div>
+                <div className="text-slate-200">اجرام: {n.objects || '—'} | ابزار: {n.instruments || '—'}</div>
+                {n.lessons && <div className="text-cyanx-400">درس‌آموخته: {n.lessons}</div>}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function WeeklyReviewView({ state, setState, currentEvents, showToast }) {
+      const plannedHours = (currentEvents.reduce((a, b) => a + (b.plannedMins || 0), 0) / 60).toFixed(1);
+      const actualHours = (state.focusSessions.reduce((a, b) => a + (b.actualMins || 0), 0) / 60).toFixed(1);
+      const completionPct = currentEvents.length ? Math.round((currentEvents.filter((e) => e.completed).length / currentEvents.length) * 100) : 0;
+      const avgSleep = state.sleepLogs.length ? (state.sleepLogs.reduce((a, b) => a + b.hours, 0) / state.sleepLogs.length).toFixed(1) : '—';
+      const totalProblems = state.subjects.reduce((a, b) => a + b.problems, 0);
+
+      const archiveWeek = () => {
+        const rep = { id: genId('rep'), week: state.currentWeekKey, date: formatJalaliShort(), plannedHours, actualHours, completionPct, avgSleep, totalProblems };
+        setState((p) => ({ ...p, weeklyReports: [rep, ...p.weeklyReports] }));
+        showToast('گزارش عملکرد هفته بایگانی شد.');
+      };
+
+      return (
+        <div className="space-y-5">
+          <div className="flex justify-between items-center">
+            <h2 className="text-lg font-extrabold text-gold-400">گزارش عملکرد هفتگی</h2>
+            <button onClick={archiveWeek} className="px-4 py-2 rounded-xl bg-gold-500 text-navy-950 font-bold text-xs">بایگانی گزارش این هفته</button>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="glass rounded-2xl p-4"><div className="text-xs text-slate-400">برنامه‌ریزی‌شده / واقعی</div><div className="text-xl font-bold text-cyanx-400 mt-1">{plannedHours} / {actualHours} ساعت</div></div>
+            <div className="glass rounded-2xl p-4"><div className="text-xs text-slate-400">درصد اجرای برنامه</div><div className="text-xl font-bold text-emerald-400 mt-1">{completionPct}٪</div></div>
+            <div className="glass rounded-2xl p-4"><div className="text-xs text-slate-400">کل مسائل حل‌شده</div><div className="text-xl font-bold text-gold-400 mt-1">{totalProblems}</div></div>
+            <div className="glass rounded-2xl p-4"><div className="text-xs text-slate-400">میانگین خواب</div><div className="text-xl font-bold text-indigo-300 mt-1">{avgSleep} ساعت</div></div>
+          </div>
+
+          <div className="glass rounded-2xl p-5 space-y-2 text-xs">
+            <h3 className="font-bold text-gold-400">توصیه هوشمند برای هفته آینده</h3>
+            <p className="text-slate-300 leading-relaxed">
+              {avgSleep !== '—' && Number(avgSleep) < 8
+                ? 'میانگین خواب زیر ۸ ساعت بوده است؛ هفته آینده حجم تکالیف غیراضطراری را کاهش دهید تا سلامت و بازده ذهنی حفظ شود.'
+                : 'تعادل خواب و مطالعه مطلوب است. به بلوک‌های ۹۰ تا ۱۲۰ دقیقه‌ای و تمرین مستمر الکترومغناطیس، نسبیت و ماشین‌حساب ادامه دهید.'}
+            </p>
+          </div>
+
+          {state.weeklyReports.length > 0 && (
+            <div className="glass rounded-2xl p-4 space-y-2 text-xs">
+              <h3 className="font-bold text-white">آرشیو هفته‌های گذشته</h3>
+              {state.weeklyReports.map((r) => (
+                <div key={r.id} className="flex justify-between bg-navy-800 rounded-lg p-2.5">
+                  <span>هفته {r.week} ({r.date})</span>
+                  <span>اجرا: {r.completionPct}٪ | مطالعه واقعی: {r.actualHours}س | خواب: {r.avgSleep}س</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function SettingsBackupModal({ state, setState, onClose, showToast, setConfirmDlg, createSnapshot }) {
+      const backups = useMemo(() => {
+        try { return JSON.parse(localStorage.getItem(ROLLING_BACKUPS_KEY) || '[]'); } catch { return []; }
+      }, []);
+
+      const exportJSON = () => {
+        const { geminiApiKey, ...safeState } = state;
+        const blob = new Blob([JSON.stringify(safeState, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `astro-gold-v2-backup-${getTodayISO()}.json`;
+        a.click();
+        showToast('فایل پشتیبان JSON (بدون کلید API) دانلود شد.');
+      };
+
+      const importJSON = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const r = new FileReader();
+        r.onload = () => {
+          try {
+            const parsed = JSON.parse(r.result);
+            if (!parsed || typeof parsed !== 'object' || (!parsed.subjects && !parsed.topics)) {
+              return showToast('ساختار فایل JSON معتبر نیست؛ داده‌های شما دست‌نخورده باقی ماندند.', 'error');
+            }
+            setConfirmDlg({
+              title: 'بازیابی نسخه پشتیبان',
+              message: 'قبل از بازیابی، یک اسنپ‌شات خودکار از وضعیت فعلی ذخیره می‌شود. ادامه می‌دهید؟',
+              danger: true,
+              onConfirm: () => {
+                createSnapshot('قبل از بازیابی دستی');
+                setState({ ...createDefaultV2State(), ...parsed, schemaVersion: 2 });
+                showToast('بازیابی با موفقیت انجام شد.');
+                onClose();
+              }
+            });
+          } catch {
+            showToast('خطا در خواندن فایل JSON.', 'error');
+          }
+        };
+        r.readAsText(file);
+        e.target.value = '';
+      };
+
+      return (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="glass rounded-2xl max-w-lg w-full p-6 space-y-4 border border-white/15 text-xs">
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-bold text-gold-400">تنظیمات و امنیت داده‌ها (V2)</h3>
+              <button onClick={onClose} className="text-slate-400">✕</button>
+            </div>
+
+            <OpenAIApiConfigCard showToast={showToast} compact={true} />
+
+            <div className="flex flex-wrap gap-2">
+              <button onClick={exportJSON} className="px-4 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 font-bold">خروجی JSON</button>
+              <label className="px-4 py-2 rounded-xl bg-cyanx-500/20 text-cyanx-300 font-bold cursor-pointer">
+                بازیابی JSON
+                <input type="file" accept=".json" onChange={importJSON} className="hidden" />
+              </label>
+              <button onClick={() => { createSnapshot('اسنپ‌شات دستی'); showToast('اسنپ‌شات ذخیره شد.'); }} className="px-4 py-2 rounded-xl bg-white/10">ذخیره اسنپ‌شات</button>
+            </div>
+
+            {backups.length > 0 && (
+              <div className="space-y-1.5 pt-2 border-t border-white/10">
+                <div className="font-bold text-slate-300">اسنپ‌شات‌های خودکار اخیر:</div>
+                {backups.map((b) => (
+                  <div key={b.id} className="flex justify-between items-center bg-navy-800 rounded-lg px-3 py-1.5">
+                    <span>{b.label} ({b.at})</span>
+                    <button onClick={() => { setState(b.data); showToast('اسنپ‌شات بازیابی شد.'); onClose(); }} className="text-gold-400 font-bold">بازیابی</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
